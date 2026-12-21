@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>disk-hog</title>
+    <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+    <div id="app">
+        <header class="topbar">
+            <div class="brand">
+                <img src="/icons/appIcon.png" alt="" class="brand-mark">
+                <span class="brand-name">disk-hog</span>
+            </div>
+            <div class="topbar-actions">
+                <button id="change-root" class="btn">Change folder…</button>
+                <button id="open-folder" class="btn btn-quiet">Open folder</button>
+                <button id="copy-report" class="btn btn-quiet">Copy report</button>
+                <button id="rescan" class="btn btn-quiet">Rescan</button>
+                <button id="cancel-scan" class="btn btn-danger" hidden>Cancel</button>
+            </div>
+        </header>
+        <main class="workspace">
+            <section class="hero" aria-label="Disk overview">
+                <div class="path-row">
+                    <button id="back" class="icon-btn" title="Back" aria-label="Back" disabled>←</button>
+                    <button id="up" class="icon-btn" title="Up one folder" aria-label="Up one folder" disabled>↑</button>
+                    <nav id="breadcrumbs" class="breadcrumbs" aria-label="Breadcrumb"></nav>
+                </div>
+                <div class="disk-meter">
+                    <div class="disk-copy" id="disk-copy">Checking disk space…</div>
+                    <div class="disk-bar" aria-hidden="true"><div class="disk-bar-fill" id="disk-bar-fill"></div></div>
+                </div>
+            </section>
+            <section class="list-section" aria-label="Folder contents">
+                <div class="list-toolbar">
+                    <div class="list-title">
+                        <span id="folder-name">Loading…</span>
+                        <span class="muted" id="folder-summary"></span>
+                    </div>
+                    <div class="toolbar-right">
+                        <div class="sort-control" role="group" aria-label="Sort entries">
+                            <button id="sort-size" class="sort-btn is-active" data-sort="size">Size</button>
+                            <button id="sort-name" class="sort-btn" data-sort="name">Name</button>
+                        </div>
+                        <button id="open-trash" class="btn btn-quiet">Trash <span id="trash-count" class="badge" hidden>0</span></button>
+                    </div>
+                </div>
+                <div id="selection-bar" class="selection-bar" hidden></div>
+                <div class="table-wrap" id="table-wrap">
+                    <table class="entries-table" aria-label="Directory entries">
+                        <thead>
+                            <tr>
+                                <th scope="col" class="col-name">Name</th>
+                                <th scope="col" class="col-size">Size</th>
+                                <th scope="col" class="col-share">Share of folder</th>
+                                <th scope="col" class="col-actions"><span class="sr-only">Actions</span></th>
+                            </tr>
+                        </thead>
+                        <tbody id="entries-body"></tbody>
+                    </table>
+                    <div id="state-panel" class="state-panel" hidden></div>
+                </div>
+            </section>
+            <footer class="jump-bar" id="jump-bar" hidden>
+                <span class="jump-label">Jump to</span>
+                <div id="jump-chips" class="jump-chips"></div>
+            </footer>
+        </main>
+        <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
+        <div id="modal-root"></div>
+    </div>
+    <script src="/js/neutralino.js"></script>
+    <script src="/js/helpers.js"></script>
+    <script src="/js/main.js"></script>
+</body>
+</html>
