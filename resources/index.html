@@ -12,71 +12,110 @@
 </head>
 <body>
     <div id="app">
-        <header class="topbar">
+        <aside class="sidebar">
             <div class="brand">
                 <img src="/icons/appIcon.png" alt="" class="brand-mark">
                 <span class="brand-name">disk-hog</span>
             </div>
-            <div class="topbar-actions">
-                <button id="change-root" class="btn">Change folder…</button>
-                <button id="open-folder" class="btn btn-quiet">Open folder</button>
-                <button id="copy-report" class="btn btn-quiet">Copy report</button>
-                <button id="rescan" class="btn btn-quiet">Rescan</button>
-                <button id="cancel-scan" class="btn btn-danger" hidden>Cancel</button>
-            </div>
-        </header>
-        <main class="workspace">
-            <section class="hero" aria-label="Disk overview">
-                <div class="path-row">
-                    <button id="back" class="icon-btn" title="Back" aria-label="Back" disabled>←</button>
-                    <button id="up" class="icon-btn" title="Up one folder" aria-label="Up one folder" disabled>↑</button>
-                    <nav id="breadcrumbs" class="breadcrumbs" aria-label="Breadcrumb"></nav>
+            <nav class="sidebar-nav" aria-label="Views">
+                <button class="nav-btn is-active" data-view="explore" type="button">Explore</button>
+                <button class="nav-btn" data-view="cleanup" type="button">
+                    Clean up <span id="basket-count" class="badge" hidden>0</span>
+                </button>
+                <button class="nav-btn" data-view="trash" type="button">
+                    Trash <span id="trash-count" class="badge" hidden>0</span>
+                </button>
+            </nav>
+            <div class="sidebar-foot muted">Moves go to the Trash.<br>Nothing is deleted forever.</div>
+        </aside>
+        <div class="main-col">
+            <header class="topbar">
+                <div class="topbar-actions">
+                    <button id="change-root" class="btn">Change folder…</button>
+                    <button id="open-folder" class="btn btn-quiet">Open folder</button>
+                    <button id="copy-report" class="btn btn-quiet">Copy report</button>
+                    <button id="rescan" class="btn btn-quiet">Rescan</button>
+                    <button id="cancel-scan" class="btn btn-danger" hidden>Cancel</button>
                 </div>
-                <div class="disk-meter">
-                    <div class="disk-copy" id="disk-copy">Checking disk space…</div>
-                    <div class="disk-bar" aria-hidden="true"><div class="disk-bar-fill" id="disk-bar-fill"></div></div>
-                </div>
-            </section>
-            <section class="list-section" aria-label="Folder contents">
-                <div class="list-toolbar">
-                    <div class="list-title">
-                        <span id="folder-name">Loading…</span>
-                        <span class="muted" id="folder-summary"></span>
-                    </div>
-                    <div class="toolbar-right">
-                        <div class="sort-control" role="group" aria-label="View mode">
-                            <button id="view-list" class="sort-btn is-active" data-view="list">List</button>
-                            <button id="view-map" class="sort-btn" data-view="map">Map</button>
+            </header>
+            <main class="workspace">
+                <section id="view-explore" class="view">
+                    <div class="hero" aria-label="Disk overview">
+                        <div class="path-row">
+                            <button id="back" class="icon-btn" title="Back" aria-label="Back" disabled>←</button>
+                            <button id="up" class="icon-btn" title="Up one folder" aria-label="Up one folder" disabled>↑</button>
+                            <nav id="breadcrumbs" class="breadcrumbs" aria-label="Breadcrumb"></nav>
                         </div>
-                        <div class="sort-control" role="group" aria-label="Sort entries">
-                            <button id="sort-size" class="sort-btn is-active" data-sort="size">Size</button>
-                            <button id="sort-name" class="sort-btn" data-sort="name">Name</button>
+                        <div class="disk-meter">
+                            <div class="disk-copy" id="disk-copy">Checking disk space…</div>
+                            <div class="disk-bar" aria-hidden="true"><div class="disk-bar-fill" id="disk-bar-fill"></div></div>
                         </div>
-                        <button id="open-trash" class="btn btn-quiet" hidden>Trash <span id="trash-count" class="badge" hidden>0</span></button>
                     </div>
-                </div>
-                <div id="selection-bar" class="selection-bar" hidden></div>
-                <div class="table-wrap" id="table-wrap">
-                    <table class="entries-table" aria-label="Directory entries">
-                        <thead>
-                            <tr>
-                                <th scope="col" class="col-name">Name</th>
-                                <th scope="col" class="col-size">Size</th>
-                                <th scope="col" class="col-share">Share of folder</th>
-                                <th scope="col" class="col-actions"><span class="sr-only">Actions</span></th>
-                            </tr>
-                        </thead>
-                        <tbody id="entries-body"></tbody>
-                    </table>
-                    <div id="entries-map" class="entries-map" hidden></div>
-                    <div id="state-panel" class="state-panel" hidden></div>
-                </div>
-            </section>
-            <footer class="jump-bar" id="jump-bar" hidden>
-                <span class="jump-label">Jump to</span>
-                <div id="jump-chips" class="jump-chips"></div>
-            </footer>
-        </main>
+                    <div class="explore-cols">
+                        <section class="list-section" aria-label="Folder contents">
+                            <div class="list-toolbar">
+                                <div class="list-title">
+                                    <span id="folder-name">Loading…</span>
+                                    <span class="muted" id="folder-summary"></span>
+                                </div>
+                                <div class="toolbar-right">
+                                    <div class="sort-control" role="group" aria-label="View mode">
+                                        <button id="view-list" class="sort-btn is-active" data-view="list">List</button>
+                                        <button id="view-map" class="sort-btn" data-view="map">Map</button>
+                                    </div>
+                                    <div class="sort-control" role="group" aria-label="Sort entries">
+                                        <button id="sort-size" class="sort-btn is-active" data-sort="size">Size</button>
+                                        <button id="sort-name" class="sort-btn" data-sort="name">Name</button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="selection-bar" class="selection-bar" hidden></div>
+                            <div class="table-wrap" id="table-wrap">
+                                <table class="entries-table" aria-label="Directory entries">
+                                    <thead>
+                                        <tr>
+                                            <th scope="col" class="col-name">Name</th>
+                                            <th scope="col" class="col-size">Size</th>
+                                            <th scope="col" class="col-share">Share of folder</th>
+                                            <th scope="col" class="col-actions"><span class="sr-only">Actions</span></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="entries-body"></tbody>
+                                </table>
+                                <div id="entries-map" class="entries-map" hidden></div>
+                                <div id="state-panel" class="state-panel" hidden></div>
+                            </div>
+                        </section>
+                        <aside id="detail-panel" class="detail-panel" hidden aria-label="Selection details"></aside>
+                    </div>
+                    <footer class="jump-bar" id="jump-bar" hidden>
+                        <span class="jump-label">Jump to</span>
+                        <div id="jump-chips" class="jump-chips"></div>
+                    </footer>
+                </section>
+                <section id="view-cleanup" class="view" hidden aria-label="Basket">
+                    <div class="page-head">
+                        <h1 class="page-title">Basket</h1>
+                        <p class="muted">Items you picked from Explore. Moving sends them to the Trash — nothing is deleted forever, and you can restore them from the Trash any time.</p>
+                    </div>
+                    <div class="cleanup-cols">
+                        <div id="basket-list" class="basket-list"></div>
+                        <div id="basket-receipt" class="receipt"></div>
+                    </div>
+                </section>
+                <section id="view-trash" class="view" hidden aria-label="Trash history">
+                    <div class="page-head">
+                        <h1 class="page-title">Trash history</h1>
+                        <p class="muted">Recently moved by disk-hog. Restore any item from your file manager's Trash.</p>
+                    </div>
+                    <div class="trash-actions">
+                        <button id="open-trash-folder" class="btn" type="button">Open Trash folder</button>
+                        <button id="clear-trash-history" class="btn btn-quiet" type="button">Clear history</button>
+                    </div>
+                    <div id="trash-history-list" class="trash-history-list"></div>
+                </section>
+            </main>
+        </div>
         <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
         <div id="modal-root"></div>
     </div>

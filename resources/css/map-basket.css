@@ -415,3 +415,134 @@
     color: var(--muted);
     font-variant-numeric: tabular-nums;
 }
+
+.detail-kind {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--faint);
+    font-weight: 600;
+}
+
+.detail-name {
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    overflow-wrap: anywhere;
+}
+
+.detail-size {
+    font-size: 34px;
+    font-weight: 750;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+}
+
+.detail-meta {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12px;
+    color: var(--muted);
+    padding: 5px 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.detail-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 6px;
+}
+
+.detail-actions .btn {
+    width: 100%;
+    text-align: center;
+}
+
+.btn-accent {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #16101f;
+    font-weight: 650;
+}
+
+.btn-accent:hover:not(:disabled) {
+    background: var(--accent-strong);
+    border-color: var(--accent-strong);
+}
+
+.cleanup-cols {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+}
+
+.basket-list {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    overflow: auto;
+}
+
+.receipt {
+    width: 288px;
+    flex: none;
+    background: #f7f5fd;
+    color: #1c1929;
+    border-radius: 12px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 13px;
+}
+
+.receipt-title {
+    font-weight: 700;
+    font-size: 15px;
+}
+
+.receipt-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    font-variant-numeric: tabular-nums;
+}
+
+.receipt-total {
+    font-size: 17px;
+    font-weight: 750;
+    color: #6d28d9;
+}
+
+.receipt-note {
+    font-size: 12px;
+    color: #57536b;
+    line-height: 1.5;
+}
+
+.trash-actions {
+    display: flex;
+    gap: 8px;
+    flex: none;
+}
+
+.trash-history-list {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.basket-empty {
+    color: var(--muted);
+    padding: 32px 16px;
+    text-align: center;
+}

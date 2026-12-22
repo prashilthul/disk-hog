@@ -36,8 +36,18 @@
         viewMap: document.getElementById('view-map'),
         sortSize: document.getElementById('sort-size'),
         sortName: document.getElementById('sort-name'),
-        openTrash: document.getElementById('open-trash'),
         trashCount: document.getElementById('trash-count'),
+        basketCount: document.getElementById('basket-count'),
+        detailPanel: document.getElementById('detail-panel'),
+        viewExplore: document.getElementById('view-explore'),
+        viewCleanup: document.getElementById('view-cleanup'),
+        viewTrash: document.getElementById('view-trash'),
+        basketList: document.getElementById('basket-list'),
+        basketReceipt: document.getElementById('basket-receipt'),
+        trashHistoryList: document.getElementById('trash-history-list'),
+        openTrashFolder: document.getElementById('open-trash-folder'),
+        clearTrashHistory: document.getElementById('clear-trash-history'),
+        navButtons: document.querySelectorAll('.nav-btn'),
         selectionBar: document.getElementById('selection-bar'),
         table: document.querySelector('.entries-table'),
         entriesBody: document.getElementById('entries-body'),
@@ -62,7 +72,10 @@
         selectedPath: '',
         renderQueued: false,
         prewarmToken: 0,
-        viewMode: 'list'
+        viewMode: 'list',
+        basket: new Map(),
+        recentTrash: [],
+        appView: 'explore'
     };
 
     function basename(path) {
@@ -538,6 +551,7 @@
         if (!state.selectedPath) {
             dom.selectionBar.hidden = true;
             dom.selectionBar.innerHTML = '';
+            renderDetail(null);
             return;
         }
         const entry = state.entries.find(function (item) {
@@ -547,8 +561,10 @@
             state.selectedPath = '';
             dom.selectionBar.hidden = true;
             dom.selectionBar.innerHTML = '';
+            renderDetail(null);
             return;
         }
+        renderDetail(entry);
         dom.selectionBar.hidden = false;
         dom.selectionBar.innerHTML = '';
         const label = UI.createElement('span', 'selection-label', 'Selected');
@@ -572,6 +588,390 @@
         dom.selectionBar.appendChild(pathCode);
         dom.selectionBar.appendChild(copyButton);
         dom.selectionBar.appendChild(clearButton);
+    }
+
+    function totalMeasuredSize() {
+        let total = 0;
+        for (let i = 0; i < state.entries.length; i += 1) {
+            if (Number.isFinite(state.entries[i].size)) {
+                total += state.entries[i].size;
+            }
+        }
+        return total;
+    }
+
+    function updateBadges() {
+        dom.basketCount.hidden = state.basket.size === 0;
+        dom.basketCount.textContent = String(state.basket.size);
+        dom.trashCount.hidden = state.recentTrash.length === 0;
+        dom.trashCount.textContent = String(state.recentTrash.length);
+    }
+
+    function renderDetail(entry) {
+        const panel = dom.detailPanel;
+        if (!entry) {
+            panel.hidden = true;
+            panel.innerHTML = '';
+            return;
+        }
+        panel.hidden = false;
+        panel.innerHTML = '';
+        const protectedPath = H.isProtectedPath(entry.path);
+        panel.appendChild(UI.createElement('div', 'detail-kind',
+            entry.type + (protectedPath ? ' · protected' : '')));
+        panel.appendChild(UI.createElement('div', 'detail-name', entry.name));
+        panel.appendChild(UI.createElement('div', 'modal-path', entry.path));
+        panel.appendChild(UI.createElement('div', 'detail-size',
+            Number.isFinite(entry.size) ? H.formatBytes(entry.size) : '—'));
+        const shareRow = UI.createElement('div', 'detail-meta');
+        shareRow.innerHTML = '<span>Share of folder</span><strong></strong>';
+        shareRow.querySelector('strong').textContent =
+            H.formatPercent(entry.size, totalMeasuredSize());
+        panel.appendChild(shareRow);
+
+        const actions = UI.createElement('div', 'detail-actions');
+        if (entry.type === 'directory') {
+            const navigateButton = UI.createElement('button', 'btn btn-accent', 'Open folder');
+            navigateButton.type = 'button';
+            navigateButton.addEventListener('click', function () {
+                navigateTo(entry.path);
+            });
+            actions.appendChild(navigateButton);
+        }
+        const copyButton = UI.createElement('button', 'btn', 'Copy path');
+        copyButton.type = 'button';
+        copyButton.addEventListener('click', function () {
+            copyPath(entry);
+        });
+        actions.appendChild(copyButton);
+
+        const openButton = UI.createElement('button', 'btn btn-quiet', 'Open in file manager');
+        openButton.type = 'button';
+        openButton.addEventListener('click', async function () {
+            const target = entry.type === 'directory' ? entry.path : H.parentPath(entry.path);
+            const result = await Scanner.openFolder(target);
+            if (!result.ok) {
+                UI.toast('Could not open folder: ' + result.error, {type: 'error'});
+            }
+        });
+        actions.appendChild(openButton);
+
+        const inBasket = state.basket.has(entry.path);
+        const basketButton = UI.createElement('button', 'btn btn-quiet',
+            inBasket ? 'Remove from basket' : 'Add to basket');
+        basketButton.type = 'button';
+        basketButton.addEventListener('click', function () {
+            if (state.basket.has(entry.path)) {
+                state.basket.delete(entry.path);
+            }
+            else {
+                state.basket.set(entry.path, {
+                    path: entry.path, name: entry.name, size: entry.size, type: entry.type
+                });
+                UI.toast('Added to basket', {type: 'success'});
+            }
+            updateBadges();
+            renderBasket();
+            renderDetail(entry);
+        });
+        actions.appendChild(basketButton);
+
+        const trashButton = UI.createElement('button', 'btn btn-accent', 'Move to Trash');
+        trashButton.type = 'button';
+        trashButton.disabled = protectedPath;
+        trashButton.title = protectedPath ? 'System paths cannot be trashed' : '';
+        trashButton.addEventListener('click', function () {
+            trashEntry(entry);
+        });
+        actions.appendChild(trashButton);
+        if (protectedPath) {
+            actions.appendChild(UI.createElement('div', 'modal-note is-warning',
+                'This is a system path. disk-hog will not trash it.'));
+        }
+        panel.appendChild(actions);
+    }
+
+    function confirmTypedName(entry) {
+        return new Promise(function (resolve) {
+            const dialog = UI.openModal(null, {});
+            if (!dialog) {
+                resolve(false);
+                return;
+            }
+            let settled = false;
+            function settle(value) {
+                if (settled) {
+                    return;
+                }
+                settled = true;
+                UI.closeModal();
+                resolve(value);
+            }
+            dialog.innerHTML = '<div class="modal-header"><div class="modal-title">Move folder to Trash?</div></div>' +
+                '<div class="modal-body"><div>This folder and everything inside it goes to the Trash. Type its name exactly to confirm.</div>' +
+                '<div class="modal-path"></div>' +
+                '<label>Type <strong></strong><input class="modal-input" type="text" autocomplete="off" spellcheck="false"></label>' +
+                '<div class="modal-note">Nothing is deleted forever. You can restore it from the Trash.</div></div>' +
+                '<div class="modal-actions"><button class="btn btn-quiet modal-cancel" type="button">Cancel</button>' +
+                '<button class="btn btn-accent modal-confirm" type="button" disabled>Move to Trash</button></div>';
+            dialog.querySelector('.modal-path').textContent = entry.path;
+            dialog.querySelector('.modal-body strong').textContent = entry.name;
+            const input = dialog.querySelector('.modal-input');
+            const confirmButton = dialog.querySelector('.modal-confirm');
+            input.addEventListener('input', function () {
+                confirmButton.disabled = input.value !== entry.name;
+            });
+            input.addEventListener('keydown', function (event) {
+                if (event.key === 'Enter' && !confirmButton.disabled) {
+                    settle(true);
+                }
+            });
+            dialog.querySelector('.modal-cancel').addEventListener('click', function () {
+                settle(false);
+            });
+            confirmButton.addEventListener('click', function () {
+                settle(true);
+            });
+            dialog.parentNode.addEventListener('mousedown', function (event) {
+                if (event.target === dialog.parentNode) {
+                    settle(false);
+                }
+            });
+            document.addEventListener('keydown', function onKey(event) {
+                if (event.key === 'Escape') {
+                    document.removeEventListener('keydown', onKey);
+                    settle(false);
+                }
+            });
+            input.focus();
+        });
+    }
+
+    async function confirmNative(title, content) {
+        try {
+            const answer = await Neutralino.os.showMessageBox(title, content, 'YES_NO', 'QUESTION');
+            return answer === 'YES';
+        }
+        catch (error) {
+            UI.toast('Could not show confirmation: ' + Scanner.errorText(error), {type: 'error'});
+            return false;
+        }
+    }
+
+    function removeEntryLocally(entry) {
+        state.entries = state.entries.filter(function (item) {
+            return item.path !== entry.path;
+        });
+        const row = state.rowElements.get(entry.path);
+        if (row) {
+            if (row.parentNode) {
+                row.parentNode.removeChild(row);
+            }
+            state.rowElements.delete(entry.path);
+        }
+        sizeCache.removeSubtree(entry.path);
+        state.basket.delete(entry.path);
+        if (state.selectedPath === entry.path) {
+            state.selectedPath = '';
+            renderSelection();
+        }
+    }
+
+    function recordRecentTrash(entry) {
+        state.recentTrash.unshift({
+            name: entry.name,
+            path: entry.path,
+            size: entry.size,
+            type: entry.type,
+            at: Date.now()
+        });
+        state.recentTrash = state.recentTrash.slice(0, 50);
+        writeStorage(STORAGE_KEYS.recentTrash, state.recentTrash);
+        updateBadges();
+        renderTrashHistory();
+    }
+
+    async function trashEntry(entry) {
+        if (H.isProtectedPath(entry.path)) {
+            UI.toast('System paths cannot be trashed.', {type: 'error'});
+            return false;
+        }
+        const sizeText = Number.isFinite(entry.size) ? H.formatBytes(entry.size) : 'unknown size';
+        if (entry.type === 'directory') {
+            const count = await Scanner.countEntries(entry.path);
+            const countText = count === null ? '' : count + ' items · ';
+            const ok = await confirmNative(
+                'Move to Trash?',
+                entry.name + '\n' + countText + sizeText + '\n\nIt goes to the Trash. Nothing is deleted forever.'
+            );
+            if (!ok) {
+                return false;
+            }
+            if (!(await confirmTypedName(entry))) {
+                return false;
+            }
+        }
+        else {
+            const ok = await confirmNative(
+                'Move to Trash?',
+                entry.name + ' (' + sizeText + ')\n\nIt goes to the Trash. Nothing is deleted forever.'
+            );
+            if (!ok) {
+                return false;
+            }
+        }
+        const result = await Scanner.trashItem(entry.path);
+        if (!result.ok) {
+            UI.toast('Could not move to Trash: ' + result.error, {type: 'error'});
+            return false;
+        }
+        removeEntryLocally(entry);
+        recordRecentTrash(entry);
+        updateBadges();
+        renderBasket();
+        Scanner.getDiskSpace(state.currentPath).then(function (disk) {
+            state.disk = disk;
+            renderDisk(disk);
+        });
+        requestRender();
+        UI.toast('Moved to Trash: ' + entry.name, {type: 'success'});
+        return true;
+    }
+
+    function renderBasket() {
+        const list = dom.basketList;
+        const receipt = dom.basketReceipt;
+        const items = Array.from(state.basket.values());
+        list.innerHTML = '';
+        if (items.length === 0) {
+            list.appendChild(UI.createElement('div', 'basket-empty',
+                'Basket is empty. Select an item in Explore and choose "Add to basket".'));
+        }
+        for (let i = 0; i < items.length; i += 1) {
+            const item = items[i];
+            const row = UI.createElement('div', 'trash-item');
+            row.innerHTML = '<span class="type-icon"></span><div class="trash-item-main">' +
+                '<span class="trash-item-name"></span><span class="trash-item-path"></span></div>' +
+                '<span class="trash-item-meta"></span>';
+            row.querySelector('.type-icon').innerHTML = UI.icon(Render.iconNameFor(item));
+            row.querySelector('.trash-item-name').textContent = item.name;
+            row.querySelector('.trash-item-path').textContent = item.path;
+            row.querySelector('.trash-item-meta').textContent =
+                Number.isFinite(item.size) ? H.formatBytes(item.size) : '—';
+            const removeButton = UI.createElement('button', 'btn btn-small btn-quiet', 'Remove');
+            removeButton.type = 'button';
+            removeButton.addEventListener('click', function () {
+                state.basket.delete(item.path);
+                updateBadges();
+                renderBasket();
+                if (state.selectedPath === item.path) {
+                    requestRender();
+                }
+            });
+            row.appendChild(removeButton);
+            list.appendChild(row);
+        }
+        const total = items.reduce(function (sum, item) {
+            return sum + (Number.isFinite(item.size) ? item.size : 0);
+        }, 0);
+        receipt.innerHTML = '<div class="receipt-title">You get back</div>' +
+            '<div class="receipt-row"><span>Items</span><span></span></div>' +
+            '<div class="receipt-row receipt-total"><span>Total</span><span></span></div>' +
+            '<div class="receipt-note">Where it goes: the Trash. Deleted forever: nothing. ' +
+            'Space returns when you empty the Trash. Undo any time by restoring from the Trash.</div>';
+        receipt.querySelectorAll('.receipt-row span')[1].textContent = String(items.length);
+        receipt.querySelector('.receipt-total span:last-child').textContent = H.formatBytes(total);
+        const moveButton = UI.createElement('button', 'btn btn-accent', 'Move to Trash');
+        moveButton.type = 'button';
+        moveButton.disabled = items.length === 0;
+        moveButton.textContent = items.length === 0 ? 'Move to Trash' :
+            'Move ' + items.length + (items.length === 1 ? ' item' : ' items') + ' to Trash';
+        moveButton.addEventListener('click', moveBasketToTrash);
+        receipt.appendChild(moveButton);
+    }
+
+    async function moveBasketToTrash() {
+        const items = Array.from(state.basket.values());
+        let moved = 0;
+        for (let i = 0; i < items.length; i += 1) {
+            if (await trashEntry(items[i])) {
+                moved += 1;
+            }
+        }
+        renderBasket();
+        if (moved > 0) {
+            UI.toast('Moved ' + moved + ' item' + (moved === 1 ? '' : 's') + ' to Trash.', {type: 'success'});
+        }
+    }
+
+    function renderTrashHistory() {
+        const list = dom.trashHistoryList;
+        list.innerHTML = '';
+        if (state.recentTrash.length === 0) {
+            list.appendChild(UI.createElement('div', 'basket-empty', 'Nothing moved yet.'));
+            return;
+        }
+        for (let i = 0; i < state.recentTrash.length; i += 1) {
+            const item = state.recentTrash[i];
+            const row = UI.createElement('div', 'trash-item');
+            row.innerHTML = '<span class="type-icon"></span><div class="trash-item-main">' +
+                '<span class="trash-item-name"></span><span class="trash-item-path"></span>' +
+                '<span class="trash-item-meta"></span></div>';
+            row.querySelector('.type-icon').innerHTML = UI.icon(Render.iconNameFor(item));
+            row.querySelector('.trash-item-name').textContent = item.name;
+            row.querySelector('.trash-item-path').textContent = item.path;
+            const when = item.at ? new Date(item.at).toLocaleString() : '';
+            row.querySelector('.trash-item-meta').textContent =
+                (Number.isFinite(item.size) ? H.formatBytes(item.size) : '—') + (when ? ' · ' + when : '');
+            list.appendChild(row);
+        }
+    }
+
+    function setAppView(name) {
+        state.appView = name;
+        dom.viewExplore.hidden = name !== 'explore';
+        dom.viewCleanup.hidden = name !== 'cleanup';
+        dom.viewTrash.hidden = name !== 'trash';
+        for (let i = 0; i < dom.navButtons.length; i += 1) {
+            const button = dom.navButtons[i];
+            button.classList.toggle('is-active', button.dataset.view === name);
+        }
+        if (name === 'cleanup') {
+            renderBasket();
+        }
+        if (name === 'trash') {
+            renderTrashHistory();
+        }
+    }
+
+    async function renderJumpChips() {
+        const rootAtStart = state.root;
+        dom.jumpChips.innerHTML = '';
+        let found = 0;
+        for (let i = 0; i < PREWARM_TARGETS.length; i += 1) {
+            if (state.root !== rootAtStart) {
+                return;
+            }
+            const path = H.joinPath(rootAtStart, PREWARM_TARGETS[i]);
+            if (!(await Scanner.pathIsDirectory(path))) {
+                continue;
+            }
+            const chip = UI.createElement('button', 'chip', '');
+            chip.type = 'button';
+            chip.innerHTML = UI.icon('folder') + '<span class="chip-label"></span>';
+            chip.querySelector('.chip-label').textContent = PREWARM_TARGETS[i];
+            const cached = sizeCache.get(path);
+            if (cached) {
+                const sizeSpan = UI.createElement('span', 'chip-size', H.formatBytes(cached.size));
+                chip.appendChild(sizeSpan);
+            }
+            chip.addEventListener('click', function () {
+                navigateTo(path);
+            });
+            dom.jumpChips.appendChild(chip);
+            found += 1;
+        }
+        dom.jumpBar.hidden = found === 0;
     }
 
     function selectEntry(entry) {
@@ -762,6 +1162,7 @@
             message: 'Listing the immediate children first.'
         });
         setWindowTitle('disk-hog — ' + normalizedPath);
+        renderJumpChips();
 
         const listPromise = Scanner.listDirectory(normalizedPath);
         const symlinkPromise = Scanner.detectSymlinks(normalizedPath).catch(function () {
@@ -910,12 +1311,11 @@
             copyPath(entry);
             return;
         }
-        if (entry.type === 'directory') {
+        if (actionElement && actionElement.dataset.action === 'open' && entry.type === 'directory') {
             navigateTo(entry.path);
+            return;
         }
-        else {
-            selectEntry(entry);
-        }
+        selectEntry(entry);
     }
 
     function bindEvents() {
@@ -937,6 +1337,24 @@
             setSortMode('name');
         });
         dom.entriesBody.addEventListener('click', handleEntryClick);
+        for (let i = 0; i < dom.navButtons.length; i += 1) {
+            const navButton = dom.navButtons[i];
+            navButton.addEventListener('click', function () {
+                setAppView(navButton.dataset.view);
+            });
+        }
+        dom.openTrashFolder.addEventListener('click', async function () {
+            const result = await Scanner.openFolder(H.joinPath(state.homePath, '.local/share/Trash'));
+            if (!result.ok) {
+                UI.toast('Could not open Trash folder: ' + result.error, {type: 'error'});
+            }
+        });
+        dom.clearTrashHistory.addEventListener('click', function () {
+            state.recentTrash = [];
+            writeStorage(STORAGE_KEYS.recentTrash, state.recentTrash);
+            updateBadges();
+            renderTrashHistory();
+        });
         dom.viewList.addEventListener('click', function () {
             setViewMode('list');
         });
@@ -954,10 +1372,7 @@
             if (!entry) {
                 return;
             }
-            if (entry.type === 'directory') {
-                navigateTo(entry.path);
-            }
-            else {
+            if (entry) {
                 selectEntry(entry);
             }
         });
@@ -975,6 +1390,10 @@
         bindEvents();
         state.homePath = await getHomePath();
         await sizeCache.load();
+        const savedTrash = await readStorage(STORAGE_KEYS.recentTrash, []);
+        state.recentTrash = Array.isArray(savedTrash) ? savedTrash : [];
+        updateBadges();
+        renderTrashHistory();
         const savedSort = await readStorage(STORAGE_KEYS.sortMode, 'size');
         state.sortMode = savedSort === 'name' ? 'name' : 'size';
         applySortUi();
