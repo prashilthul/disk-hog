@@ -1,6 +1,985 @@
 (function () {
     'use strict';
 
-    Neutralino.init();
-    Neutralino.window.setTitle('disk-hog').catch(function () {});
+    const H = window.DiskHogHelpers;
+    const Scanner = window.DiskHogScanner;
+    const UI = window.DiskHogUI;
+
+    const SCAN_CONCURRENCY = 3;
+    const DU_TIMEOUT_SECONDS = 60;
+    const CACHE_FRESH_MS = 10 * 60 * 1000;
+    const CACHE_MAX_ENTRIES = 4000;
+    const CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+    const STORAGE_KEYS = {
+        lastRoot: 'diskHog.lastRoot',
+        sortMode: 'diskHog.sortMode',
+        recentTrash: 'diskHog.recentTrash',
+        sizeCache: 'diskHog.sizeCache'
+    };
+
+    const dom = {
+        changeRoot: document.getElementById('change-root'),
+        openFolder: document.getElementById('open-folder'),
+        copyReport: document.getElementById('copy-report'),
+        rescan: document.getElementById('rescan'),
+        cancelScan: document.getElementById('cancel-scan'),
+        back: document.getElementById('back'),
+        up: document.getElementById('up'),
+        breadcrumbs: document.getElementById('breadcrumbs'),
+        diskCopy: document.getElementById('disk-copy'),
+        diskBarFill: document.getElementById('disk-bar-fill'),
+        folderName: document.getElementById('folder-name'),
+        folderSummary: document.getElementById('folder-summary'),
+        sortSize: document.getElementById('sort-size'),
+        sortName: document.getElementById('sort-name'),
+        openTrash: document.getElementById('open-trash'),
+        trashCount: document.getElementById('trash-count'),
+        selectionBar: document.getElementById('selection-bar'),
+        table: document.querySelector('.entries-table'),
+        entriesBody: document.getElementById('entries-body'),
+        statePanel: document.getElementById('state-panel'),
+        jumpBar: document.getElementById('jump-bar'),
+        jumpChips: document.getElementById('jump-chips')
+    };
+
+    const state = {
+        root: '',
+        homePath: '',
+        currentPath: '',
+        entries: [],
+        rowElements: new Map(),
+        sizeCache: new Map(),
+        cacheTimer: null,
+        forceRefresh: false,
+        scanId: 0,
+        scanning: false,
+        sortMode: 'size',
+        backStack: [],
+        disk: null,
+        selectedPath: '',
+        renderQueued: false
+    };
+
+    function basename(path) {
+        if (!path || path === '/') {
+            return '/';
+        }
+        const trimmed = H.normalizePath(path);
+        const slash = trimmed.lastIndexOf('/');
+        return slash === -1 ? trimmed : trimmed.slice(slash + 1);
+    }
+
+    async function readStorage(key, fallback) {
+        try {
+            const raw = await Neutralino.storage.getData(key);
+            if (raw === undefined || raw === null || raw === '') {
+                return fallback;
+            }
+            return JSON.parse(raw);
+        }
+        catch (error) {
+            return fallback;
+        }
+    }
+
+    async function writeStorage(key, value) {
+        try {
+            await Neutralino.storage.setData(key, JSON.stringify(value));
+        }
+        catch (error) {
+            // Storage failures should not break browsing.
+        }
+    }
+
+    async function loadSizeCache() {
+        const raw = await readStorage(STORAGE_KEYS.sizeCache, {});
+        const pruned = H.pruneCache(raw && typeof raw === 'object' ? raw : {}, {
+            maxEntries: CACHE_MAX_ENTRIES,
+            maxAgeMs: CACHE_MAX_AGE_MS,
+            now: Date.now()
+        });
+        const keys = Object.keys(pruned);
+        for (let i = 0; i < keys.length; i += 1) {
+            state.sizeCache.set(keys[i], pruned[keys[i]]);
+        }
+    }
+
+    function scheduleCacheSave() {
+        if (state.cacheTimer) {
+            clearTimeout(state.cacheTimer);
+        }
+        state.cacheTimer = setTimeout(function () {
+            state.cacheTimer = null;
+            const plain = {};
+            state.sizeCache.forEach(function (value, key) {
+                plain[key] = value;
+            });
+            const pruned = H.pruneCache(plain, {
+                maxEntries: CACHE_MAX_ENTRIES,
+                maxAgeMs: CACHE_MAX_AGE_MS,
+                now: Date.now()
+            });
+            state.sizeCache = new Map(Object.keys(pruned).map(function (key) {
+                return [key, pruned[key]];
+            }));
+            writeStorage(STORAGE_KEYS.sizeCache, pruned);
+        }, 400);
+    }
+
+    function setCachedSize(path, size, at) {
+        if (!path || !Number.isFinite(size) || size < 0) {
+            return;
+        }
+        state.sizeCache.set(path, {size: size, at: at});
+    }
+
+    function getCachedSize(path) {
+        const cached = state.sizeCache.get(path);
+        if (!cached || !Number.isFinite(cached.size) || !Number.isFinite(cached.at)) {
+            return null;
+        }
+        return cached;
+    }
+
+    function applyCachedSizes(entries, forceRefresh) {
+        const now = Date.now();
+        for (let i = 0; i < entries.length; i += 1) {
+            const entry = entries[i];
+            if (entry.type === 'symlink' && entry.state === 'done') {
+                continue;
+            }
+            const cached = getCachedSize(entry.path);
+            if (!cached) {
+                continue;
+            }
+            entry.size = cached.size;
+            entry.cachedAt = cached.at;
+            entry.state = 'cached';
+            if (!forceRefresh && now - cached.at <= CACHE_FRESH_MS) {
+                entry.state = 'done';
+            }
+        }
+    }
+
+    function removeCachedSubtree(path) {
+        const normalized = H.normalizePath(path);
+        const prefix = normalized === '/' ? '/' : normalized + '/';
+        let changed = false;
+        state.sizeCache.forEach(function (value, key) {
+            if (key === normalized || key.startsWith(prefix)) {
+                state.sizeCache.delete(key);
+                changed = true;
+            }
+        });
+        if (changed) {
+            scheduleCacheSave();
+        }
+    }
+
+    async function getHomePath() {
+        try {
+            const path = await Neutralino.os.getPath('home');
+            if (path) {
+                return H.normalizePath(path);
+            }
+        }
+        catch (error) {
+            // Fall through to HOME.
+        }
+        try {
+            const envHome = await Neutralino.os.getEnv('HOME');
+            if (envHome) {
+                return H.normalizePath(envHome);
+            }
+        }
+        catch (error) {
+            // Fall through to root.
+        }
+        return '/';
+    }
+
+    function setWindowTitle(title) {
+        try {
+            Promise.resolve(Neutralino.window.setTitle(title)).catch(function () {});
+        }
+        catch (error) {
+            // Window title is cosmetic.
+        }
+    }
+
+    function applySortUi() {
+        const buttons = [dom.sortSize, dom.sortName];
+        for (let i = 0; i < buttons.length; i += 1) {
+            const button = buttons[i];
+            const active = button.dataset.sort === state.sortMode;
+            button.classList.toggle('is-active', active);
+            button.setAttribute('aria-pressed', active ? 'true' : 'false');
+        }
+    }
+
+    function setScanningUi() {
+        dom.cancelScan.hidden = !state.scanning;
+        document.body.classList.toggle('is-scanning', state.scanning);
+    }
+
+    function updateNavButtons() {
+        dom.back.disabled = state.backStack.length === 0;
+        const parent = H.parentPath(state.currentPath);
+        dom.up.disabled = !state.currentPath ||
+            state.currentPath === state.root ||
+            parent === state.currentPath ||
+            !H.isWithinRoot(state.root, parent);
+    }
+
+    function renderBreadcrumbs() {
+        dom.breadcrumbs.innerHTML = '';
+        if (!state.root) {
+            return;
+        }
+        const crumbs = H.getBreadcrumbs(state.root, state.currentPath);
+        for (let i = 0; i < crumbs.length; i += 1) {
+            const crumb = crumbs[i];
+            if (i > 0) {
+                const separator = UI.createElement('span', 'crumb-sep', '›');
+                separator.setAttribute('aria-hidden', 'true');
+                dom.breadcrumbs.appendChild(separator);
+            }
+            const button = UI.createElement('button', 'crumb', crumb.name);
+            button.type = 'button';
+            button.title = crumb.path;
+            if (i === crumbs.length - 1) {
+                button.classList.add('is-current');
+                button.setAttribute('aria-current', 'page');
+            }
+            button.addEventListener('click', function () {
+                navigateTo(crumb.path);
+            });
+            dom.breadcrumbs.appendChild(button);
+        }
+    }
+
+    function renderDisk(disk) {
+        if (!disk || !Number.isFinite(disk.total) || disk.total <= 0) {
+            dom.diskCopy.textContent = 'Disk space unavailable';
+            dom.diskBarFill.style.width = '0%';
+            dom.diskBarFill.classList.remove('is-high');
+            return;
+        }
+        const usedPercent = Math.min(100, Math.max(0, (disk.used / disk.total) * 100));
+        dom.diskCopy.textContent =
+            H.formatBytes(disk.total) + ' total · ' +
+            H.formatBytes(disk.used) + ' used · ' +
+            H.formatBytes(disk.free) + ' free';
+        dom.diskBarFill.style.width = usedPercent.toFixed(1) + '%';
+        dom.diskBarFill.classList.toggle('is-high', usedPercent >= 90);
+        dom.diskBarFill.parentElement.title = usedPercent.toFixed(1) + '% of disk used';
+    }
+
+    function renderSummary() {
+        const total = state.entries.length;
+        const resolved = state.entries.filter(function (entry) {
+            if (state.scanning) {
+                return entry.state !== 'measuring' && entry.state !== 'cached';
+            }
+            return entry.state !== 'measuring';
+        }).length;
+        let totalSize = 0;
+        for (let i = 0; i < state.entries.length; i += 1) {
+            const size = state.entries[i].size;
+            if (Number.isFinite(size)) {
+                totalSize += size;
+            }
+        }
+        dom.folderName.textContent = basename(state.currentPath) || '/';
+        if (total === 0) {
+            dom.folderSummary.textContent = '';
+            return;
+        }
+        if (state.scanning) {
+            dom.folderSummary.textContent =
+                'measuring ' + resolved + '/' + total + ' · ' +
+                H.formatBytes(totalSize) + ' measured';
+        }
+        else {
+            dom.folderSummary.textContent = total + (total === 1 ? ' entry' : ' entries') +
+                ' · ' + H.formatBytes(totalSize);
+        }
+    }
+
+    function iconNameFor(entry) {
+        if (entry.type === 'directory') {
+            return 'folder';
+        }
+        if (entry.type === 'symlink') {
+            return 'symlink';
+        }
+        if (entry.type === 'file') {
+            return 'file';
+        }
+        return 'other';
+    }
+
+    function createRow(entry) {
+        const row = document.createElement('tr');
+        row.className = 'entry-row';
+        row.dataset.path = entry.path;
+
+        const nameCell = document.createElement('td');
+        nameCell.className = 'col-name';
+        const nameWrap = document.createElement('div');
+        nameWrap.className = 'name-cell';
+
+        const iconSpan = document.createElement('span');
+        iconSpan.className = 'type-icon';
+        iconSpan.dataset.kind = '';
+        const nameButton = document.createElement('button');
+        nameButton.type = 'button';
+        nameButton.className = 'entry-name';
+        nameButton.dataset.action = 'open';
+        nameButton.textContent = entry.name;
+        nameButton.title = entry.path;
+
+        const note = document.createElement('span');
+        note.className = 'entry-note';
+        nameWrap.appendChild(iconSpan);
+        nameWrap.appendChild(nameButton);
+        nameWrap.appendChild(note);
+        nameCell.appendChild(nameWrap);
+
+        const sizeCell = document.createElement('td');
+        sizeCell.className = 'col-size';
+        const sizeValue = document.createElement('span');
+        sizeValue.className = 'size-value';
+        sizeCell.appendChild(sizeValue);
+
+        const shareCell = document.createElement('td');
+        shareCell.className = 'col-share';
+        const shareWrap = document.createElement('div');
+        shareWrap.className = 'share-cell';
+        const track = document.createElement('div');
+        track.className = 'share-track';
+        const fill = document.createElement('div');
+        fill.className = 'share-fill';
+        track.appendChild(fill);
+        const shareValue = document.createElement('span');
+        shareValue.className = 'share-value';
+        shareWrap.appendChild(track);
+        shareWrap.appendChild(shareValue);
+        shareCell.appendChild(shareWrap);
+
+        const actionsCell = document.createElement('td');
+        actionsCell.className = 'col-actions';
+        const actionsWrap = document.createElement('div');
+        actionsWrap.className = 'row-actions';
+        const copyButton = document.createElement('button');
+        copyButton.type = 'button';
+        copyButton.className = 'row-btn';
+        copyButton.dataset.action = 'copy';
+        copyButton.title = 'Copy path';
+        copyButton.setAttribute('aria-label', 'Copy path');
+        copyButton.innerHTML = UI.icon('copy');
+        actionsWrap.appendChild(copyButton);
+        actionsCell.appendChild(actionsWrap);
+
+        row.appendChild(nameCell);
+        row.appendChild(sizeCell);
+        row.appendChild(shareCell);
+        row.appendChild(actionsCell);
+        return row;
+    }
+
+    function updateRow(row, entry, metrics) {
+        const kind = iconNameFor(entry);
+        const iconSpan = row.querySelector('.type-icon');
+        if (iconSpan.dataset.kind !== kind) {
+            iconSpan.dataset.kind = kind;
+            iconSpan.innerHTML = UI.icon(kind);
+        }
+        const nameButton = row.querySelector('.entry-name');
+        if (nameButton.textContent !== entry.name) {
+            nameButton.textContent = entry.name;
+        }
+        nameButton.title = entry.path;
+
+        row.classList.toggle('is-selected', state.selectedPath === entry.path);
+        row.classList.toggle('is-protected', H.isProtectedPath(entry.path));
+        row.className = 'entry-row type-' + entry.type + ' state-' + entry.state +
+            (state.selectedPath === entry.path ? ' is-selected' : '') +
+            (H.isProtectedPath(entry.path) ? ' is-protected' : '');
+
+        const sizeValue = row.querySelector('.size-value');
+        const shareFill = row.querySelector('.share-fill');
+        const shareValue = row.querySelector('.share-value');
+        const note = row.querySelector('.entry-note');
+        let sizeText = '—';
+        let shareText = '—';
+        let fillPercent = 0;
+        let noteIcon = '';
+        let noteTitle = '';
+        let sizeTitle = '';
+
+        if (entry.state === 'measuring') {
+            sizeText = 'measuring…';
+            shareFill.classList.add('is-skeleton');
+            fillPercent = 100;
+        }
+        else if (entry.state === 'done') {
+            sizeText = H.formatBytes(entry.size);
+            shareText = H.formatPercent(entry.size, metrics.totalSize);
+            shareFill.classList.remove('is-skeleton');
+            if (metrics.maxSize > 0 && Number.isFinite(entry.size)) {
+                fillPercent = Math.max(1, (entry.size / metrics.maxSize) * 100);
+            }
+            if (entry.warning) {
+                noteIcon = UI.icon('warning');
+                noteTitle = entry.warning;
+            }
+        }
+        else if (entry.state === 'cached') {
+            sizeText = H.formatBytes(entry.size);
+            shareText = H.formatPercent(entry.size, metrics.totalSize);
+            shareFill.classList.remove('is-skeleton');
+            if (metrics.maxSize > 0 && Number.isFinite(entry.size)) {
+                fillPercent = Math.max(1, (entry.size / metrics.maxSize) * 100);
+            }
+            sizeTitle = 'Cached size · refreshing in background';
+        }
+        else if (entry.state === 'timeout') {
+            sizeText = 'Timed out';
+            shareFill.classList.remove('is-skeleton');
+            noteIcon = UI.icon('warning');
+            noteTitle = entry.error || 'Timed out';
+        }
+        else if (entry.state === 'error') {
+            sizeText = 'Unreadable';
+            shareFill.classList.remove('is-skeleton');
+            noteIcon = UI.icon('warning');
+            noteTitle = entry.error || 'Unreadable';
+        }
+        else {
+            sizeText = '—';
+            shareFill.classList.remove('is-skeleton');
+        }
+
+        sizeValue.textContent = sizeText;
+        sizeValue.title = sizeTitle || entry.error || entry.warning || '';
+        shareValue.textContent = shareText;
+        shareFill.style.width = Math.min(100, fillPercent).toFixed(2) + '%';
+        note.innerHTML = noteIcon;
+        note.title = noteTitle;
+        note.hidden = !noteIcon;
+    }
+
+    function renderEntries() {
+        const sorted = H.sortEntries(state.entries, state.sortMode);
+        let maxSize = 0;
+        let totalSize = 0;
+        for (let i = 0; i < state.entries.length; i += 1) {
+            const size = state.entries[i].size;
+            if (Number.isFinite(size)) {
+                totalSize += size;
+                if (size > maxSize) {
+                    maxSize = size;
+                }
+            }
+        }
+        const activePaths = new Set();
+        for (let i = 0; i < sorted.length; i += 1) {
+            const entry = sorted[i];
+            activePaths.add(entry.path);
+            let row = state.rowElements.get(entry.path);
+            if (!row) {
+                row = createRow(entry);
+                state.rowElements.set(entry.path, row);
+            }
+            updateRow(row, entry, {maxSize: maxSize, totalSize: totalSize});
+            dom.entriesBody.appendChild(row);
+        }
+        const stalePaths = [];
+        state.rowElements.forEach(function (row, path) {
+            if (!activePaths.has(path)) {
+                stalePaths.push(path);
+            }
+        });
+        for (let i = 0; i < stalePaths.length; i += 1) {
+            const row = state.rowElements.get(stalePaths[i]);
+            if (row && row.parentNode) {
+                row.parentNode.removeChild(row);
+            }
+            state.rowElements.delete(stalePaths[i]);
+        }
+    }
+
+    function requestRender() {
+        if (state.renderQueued) {
+            return;
+        }
+        state.renderQueued = true;
+        const schedule = window.requestAnimationFrame || function (callback) {
+            return setTimeout(callback, 16);
+        };
+        schedule(function () {
+            state.renderQueued = false;
+            renderEntries();
+            renderSummary();
+        });
+    }
+
+    function showStatePanel(options) {
+        dom.table.hidden = true;
+        dom.statePanel.hidden = false;
+        dom.statePanel.className = 'state-panel state-' + options.kind;
+        dom.statePanel.innerHTML = '';
+        dom.statePanel.setAttribute('role', options.kind === 'error' ? 'alert' : 'status');
+
+        const art = UI.createElement('div', 'state-art');
+        if (options.kind === 'loading') {
+            art.innerHTML = '<span class="spinner spinner-large" aria-hidden="true"></span>';
+        }
+        else if (options.kind === 'error') {
+            art.innerHTML = UI.icon('warning');
+        }
+        else {
+            art.innerHTML = UI.icon('empty');
+        }
+        dom.statePanel.appendChild(art);
+
+        dom.statePanel.appendChild(UI.createElement('div', 'state-title', options.title));
+        if (options.message) {
+            dom.statePanel.appendChild(UI.createElement('div', 'state-message', options.message));
+        }
+        if (options.kind === 'error') {
+            const retry = UI.createElement('button', 'btn state-retry', 'Try again');
+            retry.type = 'button';
+            retry.addEventListener('click', function () {
+                loadDirectory(state.currentPath);
+            });
+            dom.statePanel.appendChild(retry);
+        }
+    }
+
+    function hideStatePanel() {
+        dom.statePanel.hidden = true;
+        dom.statePanel.innerHTML = '';
+        dom.table.hidden = false;
+    }
+
+    async function copyText(text, successMessage) {
+        try {
+            await Neutralino.clipboard.writeText(text);
+            UI.toast(successMessage, {type: 'success'});
+        }
+        catch (error) {
+            UI.toast('Could not copy: ' + Scanner.errorText(error), {type: 'error'});
+        }
+    }
+
+    function copyPath(entry) {
+        copyText(entry.path, 'Path copied to clipboard');
+    }
+
+    function copyReport() {
+        let totalSize = 0;
+        for (let i = 0; i < state.entries.length; i += 1) {
+            const size = state.entries[i].size;
+            if (Number.isFinite(size)) {
+                totalSize += size;
+            }
+        }
+        const report = H.buildReport({
+            path: state.currentPath,
+            entries: state.entries,
+            totalSize: totalSize,
+            disk: state.disk
+        });
+        copyText(report, 'Report copied to clipboard');
+    }
+
+    function renderSelection() {
+        if (!state.selectedPath) {
+            dom.selectionBar.hidden = true;
+            dom.selectionBar.innerHTML = '';
+            return;
+        }
+        const entry = state.entries.find(function (item) {
+            return item.path === state.selectedPath;
+        });
+        if (!entry) {
+            state.selectedPath = '';
+            dom.selectionBar.hidden = true;
+            dom.selectionBar.innerHTML = '';
+            return;
+        }
+        dom.selectionBar.hidden = false;
+        dom.selectionBar.innerHTML = '';
+        const label = UI.createElement('span', 'selection-label', 'Selected');
+        const pathCode = UI.createElement('code', 'path-code', entry.path);
+        const copyButton = UI.createElement('button', 'btn btn-small', 'Copy path');
+        copyButton.type = 'button';
+        copyButton.addEventListener('click', function () {
+            copyPath(entry);
+        });
+        const clearButton = UI.createElement('button', 'icon-btn icon-btn-small', '');
+        clearButton.type = 'button';
+        clearButton.title = 'Clear selection';
+        clearButton.setAttribute('aria-label', 'Clear selection');
+        clearButton.innerHTML = UI.icon('close');
+        clearButton.addEventListener('click', function () {
+            state.selectedPath = '';
+            renderSelection();
+            requestRender();
+        });
+        dom.selectionBar.appendChild(label);
+        dom.selectionBar.appendChild(pathCode);
+        dom.selectionBar.appendChild(copyButton);
+        dom.selectionBar.appendChild(clearButton);
+    }
+
+    function selectEntry(entry) {
+        state.selectedPath = entry.path;
+        renderSelection();
+        requestRender();
+    }
+
+    async function openCurrentFolder() {
+        if (!state.currentPath) {
+            return;
+        }
+        const result = await Scanner.openFolder(state.currentPath);
+        if (!result.ok) {
+            UI.toast('Could not open folder: ' + result.error, {type: 'error'});
+        }
+    }
+
+    async function runScan(scanId, startedAt) {
+        const now = Date.now();
+        const queue = state.entries.filter(function (entry) {
+            if (entry.state === 'measuring') {
+                return true;
+            }
+            return entry.state === 'cached' &&
+                (state.forceRefresh || now - entry.cachedAt > CACHE_FRESH_MS);
+        });
+        if (queue.length === 0) {
+            state.scanning = false;
+            setScanningUi();
+            renderEntries();
+            renderSummary();
+            return;
+        }
+        state.scanning = true;
+        setScanningUi();
+        renderEntries();
+        renderSummary();
+        async function worker() {
+            while (queue.length > 0) {
+                if (state.scanId !== scanId) {
+                    return;
+                }
+                const entry = queue.shift();
+                const outcome = await Scanner.measureChild(entry, {timeoutSeconds: DU_TIMEOUT_SECONDS});
+                if (state.scanId !== scanId) {
+                    return;
+                }
+                const measuredAt = Date.now();
+                entry.size = outcome.size;
+                entry.state = outcome.state;
+                entry.error = outcome.error;
+                entry.warning = outcome.warning;
+                if (entry.state === 'done' && Number.isFinite(entry.size)) {
+                    entry.cachedAt = measuredAt;
+                    setCachedSize(entry.path, entry.size, measuredAt);
+                    const children = outcome.children || [];
+                    for (let i = 0; i < children.length; i += 1) {
+                        setCachedSize(children[i].path, children[i].size, measuredAt);
+                    }
+                    scheduleCacheSave();
+                }
+                requestRender();
+            }
+        }
+        const workers = [];
+        for (let i = 0; i < SCAN_CONCURRENCY; i += 1) {
+            workers.push(worker());
+        }
+        await Promise.all(workers);
+        if (state.scanId !== scanId) {
+            return;
+        }
+        state.scanning = false;
+        setScanningUi();
+        renderEntries();
+        renderSummary();
+        const elapsed = Date.now() - startedAt;
+        if (elapsed >= 10000 && !document.hasFocus()) {
+            try {
+                await Neutralino.os.showNotification(
+                    'disk-hog',
+                    'Finished measuring ' + state.entries.length + ' items in ' + basename(state.currentPath)
+                );
+            }
+            catch (error) {
+                // Notifications are optional.
+            }
+        }
+    }
+
+    function cancelScan() {
+        if (!state.scanning) {
+            return;
+        }
+        state.scanId += 1;
+        state.scanning = false;
+        for (let i = 0; i < state.entries.length; i += 1) {
+            const entry = state.entries[i];
+            if (entry.state === 'measuring') {
+                entry.state = 'cancelled';
+                entry.error = '';
+                entry.warning = '';
+            }
+            else if (entry.state === 'cached') {
+                entry.state = 'done';
+            }
+        }
+        setScanningUi();
+        renderEntries();
+        renderSummary();
+        UI.toast('Scan cancelled. Showing results measured so far.', {type: 'info'});
+    }
+
+    async function loadDirectory(path, options) {
+        const settings = options || {};
+        const normalizedPath = H.normalizePath(path);
+        state.scanId += 1;
+        const scanId = state.scanId;
+        state.forceRefresh = Boolean(settings.forceRefresh);
+        state.scanning = false;
+        state.currentPath = normalizedPath;
+        state.selectedPath = '';
+        state.entries = [];
+        state.rowElements.clear();
+        dom.entriesBody.innerHTML = '';
+        renderSelection();
+        renderBreadcrumbs();
+        updateNavButtons();
+        setScanningUi();
+        dom.folderName.textContent = basename(normalizedPath);
+        dom.folderSummary.textContent = '';
+        dom.diskCopy.textContent = 'Checking disk space…';
+        dom.diskBarFill.style.width = '0%';
+        dom.diskBarFill.classList.remove('is-high');
+        showStatePanel({
+            kind: 'loading',
+            title: 'Reading folder…',
+            message: 'Listing the immediate children first.'
+        });
+        setWindowTitle('disk-hog — ' + normalizedPath);
+
+        const listPromise = Scanner.listDirectory(normalizedPath);
+        const symlinkPromise = Scanner.detectSymlinks(normalizedPath).catch(function () {
+            return new Map();
+        });
+        const diskPromise = Scanner.getDiskSpace(normalizedPath).catch(function () {
+            return null;
+        });
+
+        let entries;
+        try {
+            entries = await listPromise;
+        }
+        catch (error) {
+            const disk = await diskPromise;
+            if (state.scanId !== scanId) {
+                return;
+            }
+            state.disk = disk;
+            renderDisk(disk);
+            dom.folderSummary.textContent = '';
+            showStatePanel({
+                kind: 'error',
+                title: "Can't read this folder",
+                message: Scanner.errorText(error)
+            });
+            return;
+        }
+
+        const linkMap = await symlinkPromise;
+        const disk = await diskPromise;
+        if (state.scanId !== scanId) {
+            return;
+        }
+        Scanner.applySymlinks(entries, linkMap);
+        applyCachedSizes(entries, state.forceRefresh);
+        state.entries = entries;
+        state.disk = disk;
+        renderDisk(disk);
+
+        if (entries.length === 0) {
+            dom.folderSummary.textContent = '0 entries';
+            showStatePanel({
+                kind: 'empty',
+                title: 'Nothing here',
+                message: 'This folder is empty.'
+            });
+            updateNavButtons();
+            return;
+        }
+
+        hideStatePanel();
+        state.scanning = entries.some(function (entry) {
+            return entry.state === 'measuring';
+        });
+        setScanningUi();
+        renderEntries();
+        renderSummary();
+        await runScan(scanId, Date.now());
+    }
+
+    async function navigateTo(path, options) {
+        const settings = options || {};
+        const normalized = H.normalizePath(path);
+        if (!H.isWithinRoot(state.root, normalized)) {
+            UI.toast('Navigation stays inside the chosen root folder.', {type: 'error'});
+            return;
+        }
+        if (settings.pushHistory !== false && state.currentPath && normalized !== state.currentPath) {
+            state.backStack.push(state.currentPath);
+        }
+        await loadDirectory(normalized);
+    }
+
+    async function goBack() {
+        if (state.backStack.length === 0) {
+            return;
+        }
+        const target = state.backStack.pop();
+        await loadDirectory(target);
+    }
+
+    async function goUp() {
+        if (state.currentPath === state.root) {
+            return;
+        }
+        const parent = H.parentPath(state.currentPath);
+        if (parent === state.currentPath || !H.isWithinRoot(state.root, parent)) {
+            return;
+        }
+        state.backStack.push(state.currentPath);
+        await loadDirectory(parent);
+    }
+
+    async function changeRoot() {
+        try {
+            const selected = await Scanner.chooseFolder(
+                'Choose a folder to explore',
+                state.currentPath || state.root
+            );
+            if (!selected) {
+                return;
+            }
+            const normalized = H.normalizePath(selected);
+            if (!(await Scanner.pathIsDirectory(normalized))) {
+                UI.toast('That path is not a readable folder.', {type: 'error'});
+                return;
+            }
+            state.root = normalized;
+            state.backStack = [];
+            await writeStorage(STORAGE_KEYS.lastRoot, state.root);
+            await loadDirectory(state.root);
+        }
+        catch (error) {
+            UI.toast('Could not choose a folder: ' + Scanner.errorText(error), {type: 'error'});
+        }
+    }
+
+    function setSortMode(mode) {
+        if (mode !== 'size' && mode !== 'name') {
+            return;
+        }
+        if (state.sortMode === mode) {
+            return;
+        }
+        state.sortMode = mode;
+        applySortUi();
+        writeStorage(STORAGE_KEYS.sortMode, state.sortMode);
+        renderEntries();
+        renderSummary();
+    }
+
+    function handleEntryClick(event) {
+        const row = event.target.closest('tr[data-path]');
+        if (!row) {
+            return;
+        }
+        const entry = state.entries.find(function (item) {
+            return item.path === row.dataset.path;
+        });
+        if (!entry) {
+            return;
+        }
+        const actionElement = event.target.closest('[data-action]');
+        if (actionElement && actionElement.dataset.action === 'copy') {
+            copyPath(entry);
+            return;
+        }
+        if (entry.type === 'directory') {
+            navigateTo(entry.path);
+        }
+        else {
+            selectEntry(entry);
+        }
+    }
+
+    function bindEvents() {
+        dom.changeRoot.addEventListener('click', changeRoot);
+        dom.openFolder.addEventListener('click', openCurrentFolder);
+        dom.copyReport.addEventListener('click', copyReport);
+        dom.rescan.addEventListener('click', function () {
+            if (state.currentPath) {
+                loadDirectory(state.currentPath, {forceRefresh: true});
+            }
+        });
+        dom.cancelScan.addEventListener('click', cancelScan);
+        dom.back.addEventListener('click', goBack);
+        dom.up.addEventListener('click', goUp);
+        dom.sortSize.addEventListener('click', function () {
+            setSortMode('size');
+        });
+        dom.sortName.addEventListener('click', function () {
+            setSortMode('name');
+        });
+        dom.entriesBody.addEventListener('click', handleEntryClick);
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' && !UI.isModalOpen() && state.selectedPath) {
+                state.selectedPath = '';
+                renderSelection();
+                requestRender();
+            }
+        });
+    }
+
+    async function init() {
+        Neutralino.init();
+        bindEvents();
+        state.homePath = await getHomePath();
+        await loadSizeCache();
+        const savedSort = await readStorage(STORAGE_KEYS.sortMode, 'size');
+        state.sortMode = savedSort === 'name' ? 'name' : 'size';
+        applySortUi();
+        const savedRoot = await readStorage(STORAGE_KEYS.lastRoot, '');
+        let root = state.homePath || '/';
+        if (savedRoot && typeof savedRoot === 'string' && await Scanner.pathIsDirectory(savedRoot)) {
+            root = H.normalizePath(savedRoot);
+        }
+        state.root = root;
+        if (typeof NL_OS !== 'undefined' && NL_OS !== 'Linux') {
+            UI.toast('disk-hog is tuned for Linux; scanning tools may behave differently here.', {
+                type: 'error',
+                duration: 7000
+            });
+        }
+        await loadDirectory(root);
+    }
+
+    document.addEventListener('DOMContentLoaded', init);
 })();

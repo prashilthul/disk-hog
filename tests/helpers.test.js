@@ -50,6 +50,33 @@ check(h.parseDuOutput(''), null, 'du empty');
 check(h.parseDuOutput('not-a-number\t/path\0'), null, 'du invalid');
 check(h.parseDuOutput(null), null, 'du non-string');
 
+// parseDuRecords: max-depth output with children before parent
+const duDeep = '20480\t/x/dir/b\0' + '53248\t/x/dir/a\0' + '73728\t/x/dir\0';
+const deepRecords = h.parseDuRecords(duDeep);
+check(deepRecords, [
+    {size: 20480, path: '/x/dir/b'},
+    {size: 53248, path: '/x/dir/a'},
+    {size: 73728, path: '/x/dir'}
+], 'du records');
+check(h.parseDuOutput(duDeep, '/x/dir'), 73728, 'du target size');
+check(h.parseDuOutput(duDeep, '/x/dir/a'), 53248, 'du child size');
+check(h.parseDuOutput(duDeep, '/x/missing'), null, 'du target missing');
+check(h.parseDuOutput(duDeep + 'bad\0', '/x/dir'), 73728, 'du ignores malformed');
+
+// pruneCache
+const cacheNow = 1000000;
+const rawCache = {
+    '/old': {size: 1, at: cacheNow - 2000},
+    '/bad': {size: 'x', at: cacheNow},
+    '/a': {size: 10, at: cacheNow - 10},
+    '/b': {size: 20, at: cacheNow - 5},
+    '/c': {size: 30, at: cacheNow - 1}
+};
+const pruned = h.pruneCache(rawCache, {maxEntries: 2, maxAgeMs: 1000, now: cacheNow});
+check(Object.keys(pruned), ['/c', '/b'], 'prune keeps newest and drops expired');
+check(pruned['/c'], {size: 30, at: cacheNow - 1}, 'prune keeps values');
+check(h.pruneCache({}, {now: cacheNow}), {}, 'prune empty');
+
 // parseDfOutput
 const dfOut = '   1B-blocks         Used        Avail\n507796312064 303982792704 193156526080\n';
 check(h.parseDfOutput(dfOut),
@@ -104,9 +131,9 @@ check(h.isProtectedPath('/home/user/../etc'), true, 'protect traversal');
 
 // commands
 check(h.duCommand('/home/user/My Folder'),
-    "timeout 60s du -0 -s -x -B1 -- '/home/user/My Folder'", 'du command');
-check(h.duCommand("/tmp/it's", 5),
-    "timeout 5s du -0 -s -x -B1 -- '/tmp/it'\\''s'", 'du command custom timeout');
+    "timeout 60s du -0 -x -B1 -- '/home/user/My Folder'", 'du command');
+check(h.duCommand("/tmp/it's", {timeoutSeconds: 5, maxDepth: 1}),
+    "timeout 5s du -0 -x -B1 --max-depth=1 -- '/tmp/it'\\''s'", 'du command custom timeout and depth');
 check(h.dfCommand('/home/user'),
     "df -B1 --output=size,used,avail -- '/home/user'", 'df command');
 check(h.findSymlinksCommand('/home/user'),

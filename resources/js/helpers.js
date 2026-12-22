@@ -80,22 +80,46 @@
         return copy;
     }
 
-    function parseDuOutput(stdout) {
+    function parseDuRecords(stdout) {
+        const records = [];
         if (typeof stdout !== 'string') {
-            return null;
+            return records;
         }
-        const records = stdout.split('\0');
-        for (let i = 0; i < records.length; i += 1) {
-            const record = records[i];
+        const tokens = stdout.split('\0');
+        for (let i = 0; i < tokens.length; i += 1) {
+            const record = tokens[i];
             if (record === '') {
                 continue;
             }
             const tab = record.indexOf('\t');
-            const sizeText = (tab === -1 ? record : record.slice(0, tab)).trim();
-            if (/^\d+$/.test(sizeText)) {
-                return Number(sizeText);
+            if (tab === -1) {
+                continue;
             }
+            const sizeText = record.slice(0, tab).trim();
+            const path = record.slice(tab + 1);
+            if (/^\d+$/.test(sizeText) && path !== '') {
+                records.push({size: Number(sizeText), path: path});
+            }
+        }
+        return records;
+    }
+
+    function parseDuOutput(stdout, targetPath) {
+        if (typeof stdout !== 'string') {
             return null;
+        }
+        const records = parseDuRecords(stdout);
+        if (records.length === 0) {
+            return null;
+        }
+        if (targetPath === undefined) {
+            return records[0].size;
+        }
+        const wanted = normalizePath(targetPath);
+        for (let i = 0; i < records.length; i += 1) {
+            if (normalizePath(records[i].path) === wanted) {
+                return records[i].size;
+            }
         }
         return null;
     }
@@ -246,9 +270,47 @@
         return lines.join('\n');
     }
 
-    function duCommand(path, timeoutSeconds) {
-        const timeout = Number.isFinite(timeoutSeconds) && timeoutSeconds > 0 ? timeoutSeconds : 60;
-        return 'timeout ' + timeout + 's du -0 -s -x -B1 -- ' + quoteArg(path);
+    function pruneCache(cache, options) {
+        const settings = options || {};
+        const maxEntries = Number.isFinite(settings.maxEntries) && settings.maxEntries > 0
+            ? settings.maxEntries
+            : 4000;
+        const maxAgeMs = Number.isFinite(settings.maxAgeMs) && settings.maxAgeMs > 0
+            ? settings.maxAgeMs
+            : 7 * 24 * 60 * 60 * 1000;
+        const now = Number.isFinite(settings.now) ? settings.now : Date.now();
+        const kept = [];
+        const keys = Object.keys(cache || {});
+        for (let i = 0; i < keys.length; i += 1) {
+            const value = cache[keys[i]];
+            if (!value || !Number.isFinite(value.size) || !Number.isFinite(value.at)) {
+                continue;
+            }
+            if (now - value.at > maxAgeMs) {
+                continue;
+            }
+            kept.push({path: keys[i], size: value.size, at: value.at});
+        }
+        kept.sort(function (a, b) {
+            return b.at - a.at;
+        });
+        const result = {};
+        const limit = Math.min(maxEntries, kept.length);
+        for (let i = 0; i < limit; i += 1) {
+            result[kept[i].path] = {size: kept[i].size, at: kept[i].at};
+        }
+        return result;
+    }
+
+    function duCommand(path, options) {
+        const settings = options || {};
+        const timeout = Number.isFinite(settings.timeoutSeconds) && settings.timeoutSeconds > 0
+            ? settings.timeoutSeconds
+            : 60;
+        const maxDepth = Number.isFinite(settings.maxDepth) && settings.maxDepth >= 0
+            ? ' --max-depth=' + settings.maxDepth
+            : '';
+        return 'timeout ' + timeout + 's du -0 -x -B1' + maxDepth + ' -- ' + quoteArg(path);
     }
 
     function dfCommand(path) {
@@ -274,9 +336,11 @@
         compareEntries: compareEntries,
         sortEntries: sortEntries,
         parseDuOutput: parseDuOutput,
+        parseDuRecords: parseDuRecords,
         parseDfOutput: parseDfOutput,
         parseFindSymlinks: parseFindSymlinks,
         parseFindCount: parseFindCount,
+        pruneCache: pruneCache,
         quoteArg: quoteArg,
         joinPath: joinPath,
         parentPath: parentPath,
