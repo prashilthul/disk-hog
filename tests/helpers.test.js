@@ -167,4 +167,9 @@ check(Object.values(h.STORAGE_KEYS).every(function (key) {
 check(Object.keys(h.STORAGE_KEYS).sort(),
     ['lastRoot', 'recentTrash', 'sizeCache', 'sortMode'], 'storage key set');
 
+// sizeStats
+check(h.sizeStats([{size: 10}, {size: null}, {size: 30}, {size: 'x'}]),
+    {total: 40, max: 30}, 'sizeStats sums finite sizes');
+check(h.sizeStats([]), {total: 0, max: 0}, 'sizeStats empty');
+
 console.log('All helper tests passed (' + checks + ' assertions).');

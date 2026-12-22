@@ -52,6 +52,21 @@
         return percent.toFixed(1) + '%';
     }
 
+    function sizeStats(entries) {
+        let total = 0;
+        let max = 0;
+        for (let i = 0; i < entries.length; i += 1) {
+            const size = entries[i].size;
+            if (Number.isFinite(size)) {
+                total += size;
+                if (size > max) {
+                    max = size;
+                }
+            }
+        }
+        return {total: total, max: max};
+    }
+
     function typeRank(type) {
         return Object.prototype.hasOwnProperty.call(TYPE_ORDER, type) ? TYPE_ORDER[type] : 3;
     }
@@ -341,6 +356,7 @@
         STORAGE_KEYS: STORAGE_KEYS,
         formatBytes: formatBytes,
         formatPercent: formatPercent,
+        sizeStats: sizeStats,
         compareEntries: compareEntries,
         sortEntries: sortEntries,
         parseDuOutput: parseDuOutput,

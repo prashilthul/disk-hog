@@ -225,13 +225,7 @@
             }
             return entry.state !== 'measuring';
         }).length;
-        let totalSize = 0;
-        for (let i = 0; i < state.entries.length; i += 1) {
-            const size = state.entries[i].size;
-            if (Number.isFinite(size)) {
-                totalSize += size;
-            }
-        }
+        const totalSize = H.sizeStats(state.entries).total;
         dom.folderName.textContent = basename(state.currentPath) || '/';
         if (total === 0) {
             dom.folderSummary.textContent = '';
@@ -417,19 +411,16 @@
         }
     }
 
+    function renderAll() {
+        renderEntries();
+        renderSummary();
+    }
+
     function renderEntries() {
         const sorted = H.sortEntries(state.entries, state.sortMode);
-        let maxSize = 0;
-        let totalSize = 0;
-        for (let i = 0; i < state.entries.length; i += 1) {
-            const size = state.entries[i].size;
-            if (Number.isFinite(size)) {
-                totalSize += size;
-                if (size > maxSize) {
-                    maxSize = size;
-                }
-            }
-        }
+        const stats = H.sizeStats(state.entries);
+        const maxSize = stats.max;
+        const totalSize = stats.total;
         const activePaths = new Set();
         for (let i = 0; i < sorted.length; i += 1) {
             const entry = sorted[i];
@@ -470,8 +461,7 @@
         };
         schedule(function () {
             state.renderQueued = false;
-            renderEntries();
-            renderSummary();
+            renderAll();
         });
     }
 
@@ -531,13 +521,7 @@
     }
 
     function copyReport() {
-        let totalSize = 0;
-        for (let i = 0; i < state.entries.length; i += 1) {
-            const size = state.entries[i].size;
-            if (Number.isFinite(size)) {
-                totalSize += size;
-            }
-        }
+        const totalSize = H.sizeStats(state.entries).total;
         const report = H.buildReport({
             path: state.currentPath,
             entries: state.entries,
@@ -591,13 +575,7 @@
     }
 
     function totalMeasuredSize() {
-        let total = 0;
-        for (let i = 0; i < state.entries.length; i += 1) {
-            if (Number.isFinite(state.entries[i].size)) {
-                total += state.entries[i].size;
-            }
-        }
-        return total;
+        return H.sizeStats(state.entries).total;
     }
 
     function updateBadges() {
@@ -1049,15 +1027,13 @@
         if (queue.length === 0) {
             state.scanning = false;
             setScanningUi();
-            renderEntries();
-            renderSummary();
+            renderAll();
             schedulePrewarm(scanId);
             return;
         }
         state.scanning = true;
         setScanningUi();
-        renderEntries();
-        renderSummary();
+        renderAll();
         async function worker() {
             while (queue.length > 0) {
                 if (state.scanId !== scanId) {
@@ -1095,8 +1071,7 @@
         }
         state.scanning = false;
         setScanningUi();
-        renderEntries();
-        renderSummary();
+        renderAll();
         const elapsed = Date.now() - startedAt;
         if (elapsed >= 10000 && !document.hasFocus()) {
             try {
@@ -1130,8 +1105,7 @@
             }
         }
         setScanningUi();
-        renderEntries();
-        renderSummary();
+        renderAll();
         UI.toast('Scan cancelled. Showing results measured so far.', {type: 'info'});
     }
 
@@ -1219,8 +1193,7 @@
             return entry.state === 'measuring';
         });
         setScanningUi();
-        renderEntries();
-        renderSummary();
+        renderAll();
         await runScan(scanId, Date.now());
     }
 
@@ -1291,8 +1264,7 @@
         state.sortMode = mode;
         applySortUi();
         writeStorage(STORAGE_KEYS.sortMode, state.sortMode);
-        renderEntries();
-        renderSummary();
+        renderAll();
     }
 
     function handleEntryClick(event) {
