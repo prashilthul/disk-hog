@@ -160,4 +160,11 @@ assert(report.includes('link@'), 'report symlink marker');
 assert(report.includes('59.0 GB'), 'report size');
 checks += 4;
 
+// storage keys: Neutralino only accepts ^[a-zA-Z-_0-9]{1,50}$ (no dots!)
+check(Object.values(h.STORAGE_KEYS).every(function (key) {
+    return /^[a-zA-Z-_0-9]{1,50}$/.test(key);
+}), true, 'storage keys valid for Neutralino');
+check(Object.keys(h.STORAGE_KEYS).sort(),
+    ['lastRoot', 'recentTrash', 'sizeCache', 'sortMode'], 'storage key set');
+
 console.log('All helper tests passed (' + checks + ' assertions).');

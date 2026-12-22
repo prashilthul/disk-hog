@@ -16,7 +16,7 @@
         const settings = options || {};
         const readStorage = settings.readStorage;
         const writeStorage = settings.writeStorage;
-        const storageKey = settings.storageKey || 'diskHog.sizeCache';
+        const storageKey = settings.storageKey || helpers.STORAGE_KEYS.sizeCache;
         const freshMs = settings.freshMs > 0 ? settings.freshMs : DEFAULT_FRESH_MS;
         const maxEntries = settings.maxEntries > 0 ? settings.maxEntries : DEFAULT_MAX_ENTRIES;
         const maxAgeMs = settings.maxAgeMs > 0 ? settings.maxAgeMs : DEFAULT_MAX_AGE_MS;
@@ -80,6 +80,11 @@
             return cached;
         }
 
+        function isFresh(path) {
+            const cached = get(path);
+            return Boolean(cached && nowFn() - cached.at <= freshMs);
+        }
+
         function applyTo(list, forceRefresh) {
             const now = nowFn();
             for (let i = 0; i < list.length; i += 1) {
@@ -121,6 +126,7 @@
             scheduleSave: scheduleSave,
             set: set,
             get: get,
+            isFresh: isFresh,
             applyTo: applyTo,
             removeSubtree: removeSubtree
         };

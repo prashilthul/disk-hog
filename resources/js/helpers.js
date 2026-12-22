@@ -330,7 +330,15 @@
         return 'xdg-open ' + quoteArg(path);
     }
 
+    const STORAGE_KEYS = {
+        lastRoot: 'diskhog-lastRoot',
+        sortMode: 'diskhog-sortMode',
+        recentTrash: 'diskhog-recentTrash',
+        sizeCache: 'diskhog-sizeCache'
+    };
+
     return {
+        STORAGE_KEYS: STORAGE_KEYS,
         formatBytes: formatBytes,
         formatPercent: formatPercent,
         compareEntries: compareEntries,

@@ -78,6 +78,20 @@ async function run() {
     check(reloaded.get('/other'), {size: 5, at: 999500}, 'load restores cache');
     check(reloaded.get('/x/dir'), null, 'load does not resurrect removed');
 
+    // isFresh drives idle pre-warm skipping (now = 1000000, freshMs default 10 min)
+    const warm = diskHogCache.createCache({
+        helpers: require('../resources/js/helpers.js'),
+        storageKey: 'test.cache',
+        readStorage: async function (key, fallback) { return fallback; },
+        writeStorage: async function () {},
+        now: function () { return 1000000; }
+    });
+    warm.set('/fresh', 10, 1000000 - 60000);
+    warm.set('/stale', 10, 1000000 - 700000);
+    check(warm.isFresh('/fresh'), true, 'fresh within window');
+    check(warm.isFresh('/stale'), false, 'stale outside window');
+    check(warm.isFresh('/missing'), false, 'missing is not fresh');
+
     console.log('All cache tests passed (' + checks + ' assertions).');
 }
 

@@ -9,15 +9,14 @@
 
     const SCAN_CONCURRENCY = 3;
     const DU_TIMEOUT_SECONDS = 60;
+    const PREWARM_TIMEOUT_SECONDS = 30;
+    const PREWARM_TARGETS = [
+        '.cache', '.local/share/Trash', 'Downloads', '.npm', '.gradle', '.bun', '.hermes'
+    ];
     const CACHE_FRESH_MS = 10 * 60 * 1000;
     const CACHE_MAX_ENTRIES = 4000;
     const CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-    const STORAGE_KEYS = {
-        lastRoot: 'diskHog.lastRoot',
-        sortMode: 'diskHog.sortMode',
-        recentTrash: 'diskHog.recentTrash',
-        sizeCache: 'diskHog.sizeCache'
-    };
+    const STORAGE_KEYS = H.STORAGE_KEYS;
 
     const dom = {
         changeRoot: document.getElementById('change-root'),
@@ -57,7 +56,8 @@
         backStack: [],
         disk: null,
         selectedPath: '',
-        renderQueued: false
+        renderQueued: false,
+        prewarmToken: 0
     };
 
     function basename(path) {
@@ -515,6 +515,53 @@
         }
     }
 
+    // Warm the cache for common jump targets while idle, so drilling in is instant.
+    // Sequential, cancellable via scanId/token; never runs during a user scan.
+    function schedulePrewarm(scanId) {
+        state.prewarmToken += 1;
+        const token = state.prewarmToken;
+        const run = function () {
+            runPrewarm(scanId, token);
+        };
+        if (typeof window.requestIdleCallback === 'function') {
+            window.requestIdleCallback(run, {timeout: 4000});
+        }
+        else {
+            setTimeout(run, 3000);
+        }
+    }
+
+    async function runPrewarm(scanId, token) {
+        for (let i = 0; i < PREWARM_TARGETS.length; i += 1) {
+            if (state.prewarmToken !== token || state.scanId !== scanId || state.scanning) {
+                return;
+            }
+            const path = H.joinPath(state.root, PREWARM_TARGETS[i]);
+            if (sizeCache.isFresh(path)) {
+                continue;
+            }
+            if (!(await Scanner.pathIsDirectory(path))) {
+                continue;
+            }
+            if (state.prewarmToken !== token || state.scanId !== scanId || state.scanning) {
+                return;
+            }
+            const outcome = await Scanner.measureChild(
+                {path: path, type: 'directory'},
+                {timeoutSeconds: PREWARM_TIMEOUT_SECONDS}
+            );
+            if (outcome.state === 'done' && Number.isFinite(outcome.size)) {
+                const measuredAt = Date.now();
+                sizeCache.set(path, outcome.size, measuredAt);
+                const children = outcome.children || [];
+                for (let j = 0; j < children.length; j += 1) {
+                    sizeCache.set(children[j].path, children[j].size, measuredAt);
+                }
+                sizeCache.scheduleSave();
+            }
+        }
+    }
+
     async function runScan(scanId, startedAt) {
         const now = Date.now();
         const queue = state.entries.filter(function (entry) {
@@ -529,6 +576,7 @@
             setScanningUi();
             renderEntries();
             renderSummary();
+            schedulePrewarm(scanId);
             return;
         }
         state.scanning = true;
@@ -586,6 +634,7 @@
                 // Notifications are optional.
             }
         }
+        schedulePrewarm(scanId);
     }
 
     function cancelScan() {
