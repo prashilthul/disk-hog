@@ -6,6 +6,7 @@
     const UI = window.DiskHogUI;
     const CacheModule = window.DiskHogCacheModule;
     const Render = window.DiskHogRender;
+    const Treemap = window.DiskHogTreemap;
 
     const SCAN_CONCURRENCY = 3;
     const DU_TIMEOUT_SECONDS = 60;
@@ -31,6 +32,8 @@
         diskBarFill: document.getElementById('disk-bar-fill'),
         folderName: document.getElementById('folder-name'),
         folderSummary: document.getElementById('folder-summary'),
+        viewList: document.getElementById('view-list'),
+        viewMap: document.getElementById('view-map'),
         sortSize: document.getElementById('sort-size'),
         sortName: document.getElementById('sort-name'),
         openTrash: document.getElementById('open-trash'),
@@ -38,6 +41,7 @@
         selectionBar: document.getElementById('selection-bar'),
         table: document.querySelector('.entries-table'),
         entriesBody: document.getElementById('entries-body'),
+        entriesMap: document.getElementById('entries-map'),
         statePanel: document.getElementById('state-panel'),
         jumpBar: document.getElementById('jump-bar'),
         jumpChips: document.getElementById('jump-chips')
@@ -57,7 +61,8 @@
         disk: null,
         selectedPath: '',
         renderQueued: false,
-        prewarmToken: 0
+        prewarmToken: 0,
+        viewMode: 'list'
     };
 
     function basename(path) {
@@ -334,6 +339,71 @@
         note.hidden = !model.note;
     }
 
+    function renderMap() {
+        const measured = state.entries.filter(function (entry) {
+            return Number.isFinite(entry.size) && entry.size > 0;
+        }).sort(function (a, b) {
+            return b.size - a.size;
+        });
+        let items = measured;
+        let group = null;
+        if (measured.length > 48) {
+            const rest = measured.slice(47);
+            group = {
+                path: '',
+                name: rest.length + ' smaller items',
+                type: 'other',
+                size: rest.reduce(function (sum, entry) { return sum + entry.size; }, 0)
+            };
+            items = measured.slice(0, 47).concat([group]);
+        }
+        const width = dom.entriesMap.clientWidth || 800;
+        const height = dom.entriesMap.clientHeight || 480;
+        const tiles = Treemap.layout(items, width, height);
+        const byPath = new Map(items.map(function (item) {
+            return [item.path, item];
+        }));
+        dom.entriesMap.innerHTML = '';
+        for (let i = 0; i < tiles.length; i += 1) {
+            const tile = tiles[i];
+            const item = byPath.get(tile.path);
+            const element = document.createElement('button');
+            element.type = 'button';
+            element.className = 'map-tile type-' + (item ? item.type : 'other') +
+                (item && item.path === state.selectedPath ? ' is-selected' : '') +
+                (!item || !item.path ? ' is-group' : '');
+            element.style.left = tile.x + 'px';
+            element.style.top = tile.y + 'px';
+            element.style.width = Math.max(0, tile.w - 2) + 'px';
+            element.style.height = Math.max(0, tile.h - 2) + 'px';
+            element.dataset.path = tile.path;
+            element.title = item && item.path ? item.path : '';
+            if (tile.w > 56 && tile.h > 30 && item) {
+                element.innerHTML = '<span class="map-tile-name"></span><span class="map-tile-size"></span>';
+                element.querySelector('.map-tile-name').textContent = item.name;
+                element.querySelector('.map-tile-size').textContent = H.formatBytes(item.size);
+            }
+            dom.entriesMap.appendChild(element);
+        }
+    }
+
+    function setViewMode(mode) {
+        if (mode !== 'list' && mode !== 'map') {
+            return;
+        }
+        state.viewMode = mode;
+        const isMap = mode === 'map';
+        dom.viewList.classList.toggle('is-active', !isMap);
+        dom.viewMap.classList.toggle('is-active', isMap);
+        dom.viewList.setAttribute('aria-pressed', String(!isMap));
+        dom.viewMap.setAttribute('aria-pressed', String(isMap));
+        dom.entriesMap.hidden = !isMap;
+        dom.table.hidden = isMap;
+        if (isMap) {
+            renderMap();
+        }
+    }
+
     function renderEntries() {
         const sorted = H.sortEntries(state.entries, state.sortMode);
         let maxSize = 0;
@@ -372,6 +442,9 @@
             }
             state.rowElements.delete(stalePaths[i]);
         }
+        if (state.viewMode === 'map') {
+            renderMap();
+        }
     }
 
     function requestRender() {
@@ -391,6 +464,7 @@
 
     function showStatePanel(options) {
         dom.table.hidden = true;
+        dom.entriesMap.hidden = true;
         dom.statePanel.hidden = false;
         dom.statePanel.className = 'state-panel state-' + options.kind;
         dom.statePanel.innerHTML = '';
@@ -425,7 +499,8 @@
     function hideStatePanel() {
         dom.statePanel.hidden = true;
         dom.statePanel.innerHTML = '';
-        dom.table.hidden = false;
+        dom.table.hidden = state.viewMode === 'map';
+        dom.entriesMap.hidden = state.viewMode !== 'map';
     }
 
     async function copyText(text, successMessage) {
@@ -862,6 +937,30 @@
             setSortMode('name');
         });
         dom.entriesBody.addEventListener('click', handleEntryClick);
+        dom.viewList.addEventListener('click', function () {
+            setViewMode('list');
+        });
+        dom.viewMap.addEventListener('click', function () {
+            setViewMode('map');
+        });
+        dom.entriesMap.addEventListener('click', function (event) {
+            const tile = event.target.closest('.map-tile');
+            if (!tile || !tile.dataset.path) {
+                return;
+            }
+            const entry = state.entries.find(function (item) {
+                return item.path === tile.dataset.path;
+            });
+            if (!entry) {
+                return;
+            }
+            if (entry.type === 'directory') {
+                navigateTo(entry.path);
+            }
+            else {
+                selectEntry(entry);
+            }
+        });
         document.addEventListener('keydown', function (event) {
             if (event.key === 'Escape' && !UI.isModalOpen() && state.selectedPath) {
                 state.selectedPath = '';
@@ -891,6 +990,7 @@
                 duration: 7000
             });
         }
+        setViewMode(state.viewMode);
         await loadDirectory(root);
     }
 

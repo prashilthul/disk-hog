@@ -44,6 +44,10 @@
                         <span class="muted" id="folder-summary"></span>
                     </div>
                     <div class="toolbar-right">
+                        <div class="sort-control" role="group" aria-label="View mode">
+                            <button id="view-list" class="sort-btn is-active" data-view="list">List</button>
+                            <button id="view-map" class="sort-btn" data-view="map">Map</button>
+                        </div>
                         <div class="sort-control" role="group" aria-label="Sort entries">
                             <button id="sort-size" class="sort-btn is-active" data-sort="size">Size</button>
                             <button id="sort-name" class="sort-btn" data-sort="name">Name</button>
@@ -64,6 +68,7 @@
                         </thead>
                         <tbody id="entries-body"></tbody>
                     </table>
+                    <div id="entries-map" class="entries-map" hidden></div>
                     <div id="state-panel" class="state-panel" hidden></div>
                 </div>
             </section>
@@ -81,6 +86,7 @@
     <script src="/js/ui.js"></script>
     <script src="/js/cache.js"></script>
     <script src="/js/render.js"></script>
+    <script src="/js/treemap.js"></script>
     <script src="/js/main.js"></script>
 </body>
 </html>

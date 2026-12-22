@@ -383,11 +383,11 @@
 }
 
 @media (prefers-color-scheme: light) {
+    .entry-row {
         border-bottom-color: rgba(219, 226, 238, 0.8);
     }
 
     .entry-row:hover {
         background: rgba(15, 23, 42, 0.035);
     }
-
 }
