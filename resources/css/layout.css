@@ -19,7 +19,7 @@
 .brand-mark {
     width: 30px;
     height: 30px;
-    border-radius: 8px;
+    border-radius: 3px;
     flex: none;
 }
 
@@ -41,7 +41,7 @@
     border: 1px solid var(--border);
     background: var(--panel-raised);
     color: var(--text);
-    border-radius: 9px;
+    border-radius: 4px;
     padding: 7px 12px;
     cursor: pointer;
     transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
@@ -65,7 +65,7 @@
 .btn-small {
     padding: 4px 9px;
     font-size: 12px;
-    border-radius: 7px;
+    border-radius: 3px;
 }
 
 .btn-danger {
@@ -90,7 +90,7 @@
 .hero {
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 16px;
+    border-radius: 5px;
     padding: 14px 18px 16px;
     display: flex;
     flex-direction: column;
@@ -108,7 +108,7 @@
 .icon-btn {
     width: 30px;
     height: 30px;
-    border-radius: 8px;
+    border-radius: 3px;
     border: 1px solid var(--border);
     background: var(--panel-raised);
     color: var(--text);
@@ -139,7 +139,7 @@
 .icon-btn-small {
     width: 24px;
     height: 24px;
-    border-radius: 6px;
+    border-radius: 3px;
 }
 
 .breadcrumbs {
@@ -158,7 +158,7 @@
     border: 0;
     color: var(--muted);
     padding: 4px 6px;
-    border-radius: 6px;
+    border-radius: 3px;
     cursor: pointer;
     max-width: 260px;
     overflow: hidden;
@@ -190,7 +190,7 @@
 
 .disk-bar {
     height: 8px;
-    border-radius: 999px;
+    border-radius: 4px;
     background: var(--panel-raised);
     overflow: hidden;
 }
@@ -242,7 +242,7 @@
     justify-content: space-between;
     gap: 8px;
     border: 0;
-    border-radius: 9px;
+    border-radius: 4px;
     background: transparent;
     color: var(--muted);
     padding: 8px 11px;
@@ -276,26 +276,7 @@
     gap: 12px;
 }
 
-.explore-cols {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    gap: 12px;
-    align-items: stretch;
-}
 
-.detail-panel {
-    width: 292px;
-    flex: none;
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 16px;
-    padding: 16px;
-    overflow: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-}
 
 .page-head {
     flex: none;
@@ -316,9 +297,5 @@
     .sidebar .brand-name,
     .sidebar-foot {
         display: none;
-    }
-
-    .detail-panel {
-        width: 230px;
     }
 }

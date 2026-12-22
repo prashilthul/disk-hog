@@ -5,7 +5,7 @@
     flex-direction: column;
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 16px;
+    border-radius: 5px;
     overflow: hidden;
 }
 
@@ -48,7 +48,7 @@
 .sort-control {
     display: flex;
     border: 1px solid var(--border);
-    border-radius: 9px;
+    border-radius: 4px;
     overflow: hidden;
 }
 
@@ -91,19 +91,15 @@
     flex: none;
 }
 
-.path-code {
+.selection-name {
     flex: 1;
     min-width: 0;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 12px;
-    color: var(--text);
-    background: var(--panel-raised);
-    padding: 3px 7px;
-    border-radius: 6px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    font-weight: 600;
 }
+
 
 .table-wrap {
     flex: 1;
@@ -142,10 +138,6 @@
 
 .col-share {
     width: 27%;
-}
-
-.col-actions {
-    width: 96px;
 }
 
 .entry-row {
@@ -298,7 +290,7 @@
     flex: 1;
     min-width: 30px;
     height: 8px;
-    border-radius: 999px;
+    border-radius: 4px;
     background: var(--panel-raised);
     overflow: hidden;
 }
@@ -339,48 +331,11 @@
     flex: none;
 }
 
-.row-actions {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 4px;
-}
 
-.row-btn {
-    width: 28px;
-    height: 28px;
-    border-radius: 7px;
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--muted);
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
-}
 
-.row-btn:hover:not(:disabled) {
-    background: var(--panel-raised);
-    border-color: var(--border);
-    color: var(--text);
-}
 
-.row-btn:disabled {
-    opacity: 0.3;
-    cursor: default;
-}
 
-.row-btn[data-action="trash"]:hover:not(:disabled) {
-    color: var(--danger);
-    border-color: rgba(248, 113, 113, 0.35);
-}
 
-.row-btn.is-busy {
-    opacity: 0.5;
-    pointer-events: none;
-}
 
 @media (prefers-color-scheme: light) {
     .entry-row {

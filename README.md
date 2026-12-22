@@ -14,15 +14,15 @@ you clean up move to the freedesktop Trash, where you can restore them any time.
 - **Fast repeat visits.** Measured sizes are cached on disk and warmed ahead of time
   for common targets (`.cache`, `Downloads`, `.npm`, …), so drilling back into a
   folder is usually instant. Stale entries show their last size while refreshing.
-- **List or Map.** A table with share bars, or a treemap where tile area is size.
-  Sort by size or name.
-- **Basket cleanup.** Select items, add them to the basket, review the total on the
-  receipt panel, then move them to the Trash in one confirmed flow. Folders ask
-  twice (native dialog with item count + size, then type-the-name), system paths
-  are protected, and every move is recorded in Trash history.
+- **Map or List.** The Map view is a purple treemap where tile area is size;
+  List is a table with share bars. Sort by size or name. Double-click a folder in
+  either view to open it.
+- **Simple cleanup.** Click an item once to select it, then use the selection bar
+  to add it to the basket or move it to the Trash. Folders ask twice (native
+  dialog with item count + size, then type-the-name), system paths are protected,
+  and every move is recorded in Trash history. Nothing is ever deleted forever.
 - **Jump chips** to `.cache`, Trash, `Downloads`, `.npm`, `.gradle`, `.bun`, `.hermes`.
-- Copy path / copy a text report, open folders in your file manager, disk
-  total/used/free header, dark theme with light-mode support.
+- Disk total/used/free header, dark theme with light-mode support.
 
 ## How sizes are measured
 

@@ -28,7 +28,7 @@
     border: 1px solid var(--border);
     background: var(--panel);
     color: var(--text);
-    border-radius: 999px;
+    border-radius: 4px;
     padding: 5px 11px;
     cursor: pointer;
     font-size: 12px;
@@ -67,7 +67,7 @@
     border: 1px solid var(--border-strong);
     color: var(--text);
     padding: 10px 14px;
-    border-radius: 10px;
+    border-radius: 4px;
     box-shadow: var(--shadow);
     font-size: 13px;
     max-width: 380px;
@@ -105,7 +105,7 @@
 .modal-card {
     background: var(--panel);
     border: 1px solid var(--border-strong);
-    border-radius: 16px;
+    border-radius: 5px;
     padding: 22px;
     width: min(460px, calc(100vw - 40px));
     max-height: 82vh;
@@ -151,7 +151,7 @@
     font-size: 12px;
     background: var(--panel-raised);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 3px;
     padding: 8px 10px;
     color: var(--text);
     overflow-wrap: anywhere;
@@ -168,7 +168,7 @@
     width: 100%;
     background: var(--bg);
     border: 1px solid var(--border-strong);
-    border-radius: 8px;
+    border-radius: 3px;
     color: var(--text);
     padding: 9px 10px;
     font: inherit;
@@ -205,7 +205,7 @@
     gap: 10px;
     padding: 10px;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: 4px;
     background: var(--panel-raised);
 }
 
@@ -246,7 +246,7 @@
     min-width: 18px;
     height: 18px;
     padding: 0 5px;
-    border-radius: 999px;
+    border-radius: 4px;
     background: var(--panel-raised);
     color: var(--muted);
     font-size: 11px;
@@ -324,10 +324,6 @@
         width: 22%;
     }
 
-    .col-actions {
-        width: 86px;
-    }
-
     .entry-row td,
     .entries-table th {
         padding-left: 10px;
@@ -373,7 +369,7 @@
     overflow: hidden;
     padding: 7px 9px;
     border: 1px solid var(--bg);
-    border-radius: 6px;
+    border-radius: 3px;
     background: var(--panel-raised);
     color: var(--text);
     text-align: left;
@@ -389,7 +385,13 @@
 }
 
 .map-tile.type-directory {
-    background: var(--accent-soft);
+    background: var(--accent);
+    color: var(--bg);
+}
+
+.map-tile.type-directory .map-tile-size {
+    color: var(--bg);
+    opacity: 0.72;
 }
 
 .map-tile.is-selected {
@@ -416,54 +418,16 @@
     font-variant-numeric: tabular-nums;
 }
 
-.detail-kind {
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--faint);
-    font-weight: 600;
-}
 
-.detail-name {
-    font-size: 19px;
-    font-weight: 700;
-    letter-spacing: -0.01em;
-    overflow-wrap: anywhere;
-}
 
-.detail-size {
-    font-size: 34px;
-    font-weight: 750;
-    letter-spacing: -0.03em;
-    font-variant-numeric: tabular-nums;
-}
 
-.detail-meta {
-    display: flex;
-    justify-content: space-between;
-    gap: 10px;
-    font-size: 12px;
-    color: var(--muted);
-    padding: 5px 0;
-    border-bottom: 1px solid var(--border);
-}
 
-.detail-actions {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin-top: 6px;
-}
 
-.detail-actions .btn {
-    width: 100%;
-    text-align: center;
-}
 
 .btn-accent {
     background: var(--accent);
     border-color: var(--accent);
-    color: #16101f;
+    color: var(--bg);
     font-weight: 650;
 }
 
@@ -494,7 +458,7 @@
     flex: none;
     background: #f7f5fd;
     color: #1c1929;
-    border-radius: 12px;
+    border-radius: 4px;
     padding: 16px;
     display: flex;
     flex-direction: column;

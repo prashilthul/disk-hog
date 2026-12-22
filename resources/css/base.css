@@ -62,7 +62,7 @@ select:focus-visible {
 
 ::-webkit-scrollbar-thumb {
     background: var(--panel-raised);
-    border-radius: 999px;
+    border-radius: 2px;
     border: 2px solid var(--panel);
 }
 

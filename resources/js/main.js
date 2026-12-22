@@ -21,8 +21,6 @@
 
     const dom = {
         changeRoot: document.getElementById('change-root'),
-        openFolder: document.getElementById('open-folder'),
-        copyReport: document.getElementById('copy-report'),
         rescan: document.getElementById('rescan'),
         cancelScan: document.getElementById('cancel-scan'),
         back: document.getElementById('back'),
@@ -38,7 +36,6 @@
         sortName: document.getElementById('sort-name'),
         trashCount: document.getElementById('trash-count'),
         basketCount: document.getElementById('basket-count'),
-        detailPanel: document.getElementById('detail-panel'),
         viewExplore: document.getElementById('view-explore'),
         viewCleanup: document.getElementById('view-cleanup'),
         viewTrash: document.getElementById('view-trash'),
@@ -72,7 +69,7 @@
         selectedPath: '',
         renderQueued: false,
         prewarmToken: 0,
-        viewMode: 'list',
+        viewMode: 'map',
         basket: new Map(),
         recentTrash: [],
         appView: 'explore'
@@ -258,7 +255,6 @@
         const nameButton = document.createElement('button');
         nameButton.type = 'button';
         nameButton.className = 'entry-name';
-        nameButton.dataset.action = 'open';
         nameButton.textContent = entry.name;
         nameButton.title = entry.path;
 
@@ -290,24 +286,9 @@
         shareWrap.appendChild(shareValue);
         shareCell.appendChild(shareWrap);
 
-        const actionsCell = document.createElement('td');
-        actionsCell.className = 'col-actions';
-        const actionsWrap = document.createElement('div');
-        actionsWrap.className = 'row-actions';
-        const copyButton = document.createElement('button');
-        copyButton.type = 'button';
-        copyButton.className = 'row-btn';
-        copyButton.dataset.action = 'copy';
-        copyButton.title = 'Copy path';
-        copyButton.setAttribute('aria-label', 'Copy path');
-        copyButton.innerHTML = UI.icon('copy');
-        actionsWrap.appendChild(copyButton);
-        actionsCell.appendChild(actionsWrap);
-
         row.appendChild(nameCell);
         row.appendChild(sizeCell);
         row.appendChild(shareCell);
-        row.appendChild(actionsCell);
         return row;
     }
 
@@ -506,57 +487,59 @@
         dom.entriesMap.hidden = state.viewMode !== 'map';
     }
 
-    async function copyText(text, successMessage) {
-        try {
-            await Neutralino.clipboard.writeText(text);
-            UI.toast(successMessage, {type: 'success'});
-        }
-        catch (error) {
-            UI.toast('Could not copy: ' + Scanner.errorText(error), {type: 'error'});
-        }
-    }
-
-    function copyPath(entry) {
-        copyText(entry.path, 'Path copied to clipboard');
-    }
-
-    function copyReport() {
-        const totalSize = H.sizeStats(state.entries).total;
-        const report = H.buildReport({
-            path: state.currentPath,
-            entries: state.entries,
-            totalSize: totalSize,
-            disk: state.disk
+    function entryByPath(path) {
+        return state.entries.find(function (item) {
+            return item.path === path;
         });
-        copyText(report, 'Report copied to clipboard');
+    }
+
+    function toggleBasket(entry) {
+        if (state.basket.has(entry.path)) {
+            state.basket.delete(entry.path);
+        }
+        else {
+            state.basket.set(entry.path, {
+                path: entry.path, name: entry.name, size: entry.size, type: entry.type
+            });
+            UI.toast('Added to basket', {type: 'success'});
+        }
+        updateBadges();
+        renderBasket();
     }
 
     function renderSelection() {
         if (!state.selectedPath) {
             dom.selectionBar.hidden = true;
             dom.selectionBar.innerHTML = '';
-            renderDetail(null);
             return;
         }
-        const entry = state.entries.find(function (item) {
-            return item.path === state.selectedPath;
-        });
+        const entry = entryByPath(state.selectedPath);
         if (!entry) {
             state.selectedPath = '';
             dom.selectionBar.hidden = true;
             dom.selectionBar.innerHTML = '';
-            renderDetail(null);
             return;
         }
-        renderDetail(entry);
         dom.selectionBar.hidden = false;
         dom.selectionBar.innerHTML = '';
         const label = UI.createElement('span', 'selection-label', 'Selected');
-        const pathCode = UI.createElement('code', 'path-code', entry.path);
-        const copyButton = UI.createElement('button', 'btn btn-small', 'Copy path');
-        copyButton.type = 'button';
-        copyButton.addEventListener('click', function () {
-            copyPath(entry);
+        const name = UI.createElement('span', 'selection-name', entry.name);
+        name.title = entry.path + (entry.type === 'directory' ? ' — double-click to open' : '');
+        const inBasket = state.basket.has(entry.path);
+        const basketButton = UI.createElement('button', 'btn btn-small',
+            inBasket ? 'Remove from basket' : 'Add to basket');
+        basketButton.type = 'button';
+        basketButton.addEventListener('click', function () {
+            toggleBasket(entry);
+            renderSelection();
+            requestRender();
+        });
+        const trashButton = UI.createElement('button', 'btn btn-small btn-danger', 'Move to Trash');
+        trashButton.type = 'button';
+        trashButton.disabled = H.isProtectedPath(entry.path);
+        trashButton.title = trashButton.disabled ? 'System paths cannot be trashed' : '';
+        trashButton.addEventListener('click', function () {
+            trashEntry(entry);
         });
         const clearButton = UI.createElement('button', 'icon-btn icon-btn-small', '');
         clearButton.type = 'button';
@@ -569,13 +552,10 @@
             requestRender();
         });
         dom.selectionBar.appendChild(label);
-        dom.selectionBar.appendChild(pathCode);
-        dom.selectionBar.appendChild(copyButton);
+        dom.selectionBar.appendChild(name);
+        dom.selectionBar.appendChild(basketButton);
+        dom.selectionBar.appendChild(trashButton);
         dom.selectionBar.appendChild(clearButton);
-    }
-
-    function totalMeasuredSize() {
-        return H.sizeStats(state.entries).total;
     }
 
     function updateBadges() {
@@ -583,90 +563,6 @@
         dom.basketCount.textContent = String(state.basket.size);
         dom.trashCount.hidden = state.recentTrash.length === 0;
         dom.trashCount.textContent = String(state.recentTrash.length);
-    }
-
-    function renderDetail(entry) {
-        const panel = dom.detailPanel;
-        if (!entry) {
-            panel.hidden = true;
-            panel.innerHTML = '';
-            return;
-        }
-        panel.hidden = false;
-        panel.innerHTML = '';
-        const protectedPath = H.isProtectedPath(entry.path);
-        panel.appendChild(UI.createElement('div', 'detail-kind',
-            entry.type + (protectedPath ? ' · protected' : '')));
-        panel.appendChild(UI.createElement('div', 'detail-name', entry.name));
-        panel.appendChild(UI.createElement('div', 'modal-path', entry.path));
-        panel.appendChild(UI.createElement('div', 'detail-size',
-            Number.isFinite(entry.size) ? H.formatBytes(entry.size) : '—'));
-        const shareRow = UI.createElement('div', 'detail-meta');
-        shareRow.innerHTML = '<span>Share of folder</span><strong></strong>';
-        shareRow.querySelector('strong').textContent =
-            H.formatPercent(entry.size, totalMeasuredSize());
-        panel.appendChild(shareRow);
-
-        const actions = UI.createElement('div', 'detail-actions');
-        if (entry.type === 'directory') {
-            const navigateButton = UI.createElement('button', 'btn btn-accent', 'Open folder');
-            navigateButton.type = 'button';
-            navigateButton.addEventListener('click', function () {
-                navigateTo(entry.path);
-            });
-            actions.appendChild(navigateButton);
-        }
-        const copyButton = UI.createElement('button', 'btn', 'Copy path');
-        copyButton.type = 'button';
-        copyButton.addEventListener('click', function () {
-            copyPath(entry);
-        });
-        actions.appendChild(copyButton);
-
-        const openButton = UI.createElement('button', 'btn btn-quiet', 'Open in file manager');
-        openButton.type = 'button';
-        openButton.addEventListener('click', async function () {
-            const target = entry.type === 'directory' ? entry.path : H.parentPath(entry.path);
-            const result = await Scanner.openFolder(target);
-            if (!result.ok) {
-                UI.toast('Could not open folder: ' + result.error, {type: 'error'});
-            }
-        });
-        actions.appendChild(openButton);
-
-        const inBasket = state.basket.has(entry.path);
-        const basketButton = UI.createElement('button', 'btn btn-quiet',
-            inBasket ? 'Remove from basket' : 'Add to basket');
-        basketButton.type = 'button';
-        basketButton.addEventListener('click', function () {
-            if (state.basket.has(entry.path)) {
-                state.basket.delete(entry.path);
-            }
-            else {
-                state.basket.set(entry.path, {
-                    path: entry.path, name: entry.name, size: entry.size, type: entry.type
-                });
-                UI.toast('Added to basket', {type: 'success'});
-            }
-            updateBadges();
-            renderBasket();
-            renderDetail(entry);
-        });
-        actions.appendChild(basketButton);
-
-        const trashButton = UI.createElement('button', 'btn btn-accent', 'Move to Trash');
-        trashButton.type = 'button';
-        trashButton.disabled = protectedPath;
-        trashButton.title = protectedPath ? 'System paths cannot be trashed' : '';
-        trashButton.addEventListener('click', function () {
-            trashEntry(entry);
-        });
-        actions.appendChild(trashButton);
-        if (protectedPath) {
-            actions.appendChild(UI.createElement('div', 'modal-note is-warning',
-                'This is a system path. disk-hog will not trash it.'));
-        }
-        panel.appendChild(actions);
     }
 
     function confirmTypedName(entry) {
@@ -956,16 +852,6 @@
         state.selectedPath = entry.path;
         renderSelection();
         requestRender();
-    }
-
-    async function openCurrentFolder() {
-        if (!state.currentPath) {
-            return;
-        }
-        const result = await Scanner.openFolder(state.currentPath);
-        if (!result.ok) {
-            UI.toast('Could not open folder: ' + result.error, {type: 'error'});
-        }
     }
 
     // Warm the cache for common jump targets while idle, so drilling in is instant.
@@ -1272,28 +1158,25 @@
         if (!row) {
             return;
         }
-        const entry = state.entries.find(function (item) {
-            return item.path === row.dataset.path;
-        });
-        if (!entry) {
+        const entry = entryByPath(row.dataset.path);
+        if (entry) {
+            selectEntry(entry);
+        }
+    }
+
+    function handleEntryDoubleClick(event) {
+        const row = event.target.closest('tr[data-path]');
+        if (!row) {
             return;
         }
-        const actionElement = event.target.closest('[data-action]');
-        if (actionElement && actionElement.dataset.action === 'copy') {
-            copyPath(entry);
-            return;
-        }
-        if (actionElement && actionElement.dataset.action === 'open' && entry.type === 'directory') {
+        const entry = entryByPath(row.dataset.path);
+        if (entry && entry.type === 'directory') {
             navigateTo(entry.path);
-            return;
         }
-        selectEntry(entry);
     }
 
     function bindEvents() {
         dom.changeRoot.addEventListener('click', changeRoot);
-        dom.openFolder.addEventListener('click', openCurrentFolder);
-        dom.copyReport.addEventListener('click', copyReport);
         dom.rescan.addEventListener('click', function () {
             if (state.currentPath) {
                 loadDirectory(state.currentPath, {forceRefresh: true});
@@ -1309,6 +1192,7 @@
             setSortMode('name');
         });
         dom.entriesBody.addEventListener('click', handleEntryClick);
+        dom.entriesBody.addEventListener('dblclick', handleEntryDoubleClick);
         for (let i = 0; i < dom.navButtons.length; i += 1) {
             const navButton = dom.navButtons[i];
             navButton.addEventListener('click', function () {
@@ -1338,14 +1222,19 @@
             if (!tile || !tile.dataset.path) {
                 return;
             }
-            const entry = state.entries.find(function (item) {
-                return item.path === tile.dataset.path;
-            });
-            if (!entry) {
-                return;
-            }
+            const entry = entryByPath(tile.dataset.path);
             if (entry) {
                 selectEntry(entry);
+            }
+        });
+        dom.entriesMap.addEventListener('dblclick', function (event) {
+            const tile = event.target.closest('.map-tile');
+            if (!tile || !tile.dataset.path) {
+                return;
+            }
+            const entry = entryByPath(tile.dataset.path);
+            if (entry && entry.type === 'directory') {
+                navigateTo(entry.path);
             }
         });
         document.addEventListener('keydown', function (event) {

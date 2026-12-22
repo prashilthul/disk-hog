@@ -32,8 +32,6 @@
             <header class="topbar">
                 <div class="topbar-actions">
                     <button id="change-root" class="btn">Change folder…</button>
-                    <button id="open-folder" class="btn btn-quiet">Open folder</button>
-                    <button id="copy-report" class="btn btn-quiet">Copy report</button>
                     <button id="rescan" class="btn btn-quiet">Rescan</button>
                     <button id="cancel-scan" class="btn btn-danger" hidden>Cancel</button>
                 </div>
@@ -51,8 +49,7 @@
                             <div class="disk-bar" aria-hidden="true"><div class="disk-bar-fill" id="disk-bar-fill"></div></div>
                         </div>
                     </div>
-                    <div class="explore-cols">
-                        <section class="list-section" aria-label="Folder contents">
+                    <section class="list-section" aria-label="Folder contents">
                             <div class="list-toolbar">
                                 <div class="list-title">
                                     <span id="folder-name">Loading…</span>
@@ -77,7 +74,6 @@
                                             <th scope="col" class="col-name">Name</th>
                                             <th scope="col" class="col-size">Size</th>
                                             <th scope="col" class="col-share">Share of folder</th>
-                                            <th scope="col" class="col-actions"><span class="sr-only">Actions</span></th>
                                         </tr>
                                     </thead>
                                     <tbody id="entries-body"></tbody>
@@ -85,9 +81,7 @@
                                 <div id="entries-map" class="entries-map" hidden></div>
                                 <div id="state-panel" class="state-panel" hidden></div>
                             </div>
-                        </section>
-                        <aside id="detail-panel" class="detail-panel" hidden aria-label="Selection details"></aside>
-                    </div>
+                    </section>
                     <footer class="jump-bar" id="jump-bar" hidden>
                         <span class="jump-label">Jump to</span>
                         <div id="jump-chips" class="jump-chips"></div>
