@@ -4,6 +4,8 @@
     const H = window.DiskHogHelpers;
     const Scanner = window.DiskHogScanner;
     const UI = window.DiskHogUI;
+    const CacheModule = window.DiskHogCacheModule;
+    const Render = window.DiskHogRender;
 
     const SCAN_CONCURRENCY = 3;
     const DU_TIMEOUT_SECONDS = 60;
@@ -48,8 +50,6 @@
         currentPath: '',
         entries: [],
         rowElements: new Map(),
-        sizeCache: new Map(),
-        cacheTimer: null,
         forceRefresh: false,
         scanId: 0,
         scanning: false,
@@ -91,90 +91,14 @@
         }
     }
 
-    async function loadSizeCache() {
-        const raw = await readStorage(STORAGE_KEYS.sizeCache, {});
-        const pruned = H.pruneCache(raw && typeof raw === 'object' ? raw : {}, {
-            maxEntries: CACHE_MAX_ENTRIES,
-            maxAgeMs: CACHE_MAX_AGE_MS,
-            now: Date.now()
-        });
-        const keys = Object.keys(pruned);
-        for (let i = 0; i < keys.length; i += 1) {
-            state.sizeCache.set(keys[i], pruned[keys[i]]);
-        }
-    }
-
-    function scheduleCacheSave() {
-        if (state.cacheTimer) {
-            clearTimeout(state.cacheTimer);
-        }
-        state.cacheTimer = setTimeout(function () {
-            state.cacheTimer = null;
-            const plain = {};
-            state.sizeCache.forEach(function (value, key) {
-                plain[key] = value;
-            });
-            const pruned = H.pruneCache(plain, {
-                maxEntries: CACHE_MAX_ENTRIES,
-                maxAgeMs: CACHE_MAX_AGE_MS,
-                now: Date.now()
-            });
-            state.sizeCache = new Map(Object.keys(pruned).map(function (key) {
-                return [key, pruned[key]];
-            }));
-            writeStorage(STORAGE_KEYS.sizeCache, pruned);
-        }, 400);
-    }
-
-    function setCachedSize(path, size, at) {
-        if (!path || !Number.isFinite(size) || size < 0) {
-            return;
-        }
-        state.sizeCache.set(path, {size: size, at: at});
-    }
-
-    function getCachedSize(path) {
-        const cached = state.sizeCache.get(path);
-        if (!cached || !Number.isFinite(cached.size) || !Number.isFinite(cached.at)) {
-            return null;
-        }
-        return cached;
-    }
-
-    function applyCachedSizes(entries, forceRefresh) {
-        const now = Date.now();
-        for (let i = 0; i < entries.length; i += 1) {
-            const entry = entries[i];
-            if (entry.type === 'symlink' && entry.state === 'done') {
-                continue;
-            }
-            const cached = getCachedSize(entry.path);
-            if (!cached) {
-                continue;
-            }
-            entry.size = cached.size;
-            entry.cachedAt = cached.at;
-            entry.state = 'cached';
-            if (!forceRefresh && now - cached.at <= CACHE_FRESH_MS) {
-                entry.state = 'done';
-            }
-        }
-    }
-
-    function removeCachedSubtree(path) {
-        const normalized = H.normalizePath(path);
-        const prefix = normalized === '/' ? '/' : normalized + '/';
-        let changed = false;
-        state.sizeCache.forEach(function (value, key) {
-            if (key === normalized || key.startsWith(prefix)) {
-                state.sizeCache.delete(key);
-                changed = true;
-            }
-        });
-        if (changed) {
-            scheduleCacheSave();
-        }
-    }
+    const sizeCache = CacheModule.createCache({
+        storageKey: STORAGE_KEYS.sizeCache,
+        readStorage: readStorage,
+        writeStorage: writeStorage,
+        freshMs: CACHE_FRESH_MS,
+        maxEntries: CACHE_MAX_ENTRIES,
+        maxAgeMs: CACHE_MAX_AGE_MS
+    });
 
     async function getHomePath() {
         try {
@@ -306,19 +230,6 @@
         }
     }
 
-    function iconNameFor(entry) {
-        if (entry.type === 'directory') {
-            return 'folder';
-        }
-        if (entry.type === 'symlink') {
-            return 'symlink';
-        }
-        if (entry.type === 'file') {
-            return 'file';
-        }
-        return 'other';
-    }
-
     function createRow(entry) {
         const row = document.createElement('tr');
         row.className = 'entry-row';
@@ -389,7 +300,7 @@
     }
 
     function updateRow(row, entry, metrics) {
-        const kind = iconNameFor(entry);
+        const kind = Render.iconNameFor(entry);
         const iconSpan = row.querySelector('.type-icon');
         if (iconSpan.dataset.kind !== kind) {
             iconSpan.dataset.kind = kind;
@@ -411,63 +322,16 @@
         const shareFill = row.querySelector('.share-fill');
         const shareValue = row.querySelector('.share-value');
         const note = row.querySelector('.entry-note');
-        let sizeText = '—';
-        let shareText = '—';
-        let fillPercent = 0;
-        let noteIcon = '';
-        let noteTitle = '';
-        let sizeTitle = '';
+        const model = Render.rowModel(entry, metrics);
 
-        if (entry.state === 'measuring') {
-            sizeText = 'measuring…';
-            shareFill.classList.add('is-skeleton');
-            fillPercent = 100;
-        }
-        else if (entry.state === 'done') {
-            sizeText = H.formatBytes(entry.size);
-            shareText = H.formatPercent(entry.size, metrics.totalSize);
-            shareFill.classList.remove('is-skeleton');
-            if (metrics.maxSize > 0 && Number.isFinite(entry.size)) {
-                fillPercent = Math.max(1, (entry.size / metrics.maxSize) * 100);
-            }
-            if (entry.warning) {
-                noteIcon = UI.icon('warning');
-                noteTitle = entry.warning;
-            }
-        }
-        else if (entry.state === 'cached') {
-            sizeText = H.formatBytes(entry.size);
-            shareText = H.formatPercent(entry.size, metrics.totalSize);
-            shareFill.classList.remove('is-skeleton');
-            if (metrics.maxSize > 0 && Number.isFinite(entry.size)) {
-                fillPercent = Math.max(1, (entry.size / metrics.maxSize) * 100);
-            }
-            sizeTitle = 'Cached size · refreshing in background';
-        }
-        else if (entry.state === 'timeout') {
-            sizeText = 'Timed out';
-            shareFill.classList.remove('is-skeleton');
-            noteIcon = UI.icon('warning');
-            noteTitle = entry.error || 'Timed out';
-        }
-        else if (entry.state === 'error') {
-            sizeText = 'Unreadable';
-            shareFill.classList.remove('is-skeleton');
-            noteIcon = UI.icon('warning');
-            noteTitle = entry.error || 'Unreadable';
-        }
-        else {
-            sizeText = '—';
-            shareFill.classList.remove('is-skeleton');
-        }
-
-        sizeValue.textContent = sizeText;
-        sizeValue.title = sizeTitle || entry.error || entry.warning || '';
-        shareValue.textContent = shareText;
-        shareFill.style.width = Math.min(100, fillPercent).toFixed(2) + '%';
-        note.innerHTML = noteIcon;
-        note.title = noteTitle;
-        note.hidden = !noteIcon;
+        shareFill.classList.toggle('is-skeleton', model.skeleton);
+        sizeValue.textContent = model.sizeText;
+        sizeValue.title = model.sizeTitle || entry.error || entry.warning || '';
+        shareValue.textContent = model.shareText;
+        shareFill.style.width = Math.min(100, model.fillPercent).toFixed(2) + '%';
+        note.innerHTML = model.note ? UI.icon(model.note) : '';
+        note.title = model.noteTitle;
+        note.hidden = !model.note;
     }
 
     function renderEntries() {
@@ -688,12 +552,12 @@
                 entry.warning = outcome.warning;
                 if (entry.state === 'done' && Number.isFinite(entry.size)) {
                     entry.cachedAt = measuredAt;
-                    setCachedSize(entry.path, entry.size, measuredAt);
+                    sizeCache.set(entry.path, entry.size, measuredAt);
                     const children = outcome.children || [];
                     for (let i = 0; i < children.length; i += 1) {
-                        setCachedSize(children[i].path, children[i].size, measuredAt);
+                        sizeCache.set(children[i].path, children[i].size, measuredAt);
                     }
-                    scheduleCacheSave();
+                    sizeCache.scheduleSave();
                 }
                 requestRender();
             }
@@ -809,7 +673,7 @@
             return;
         }
         Scanner.applySymlinks(entries, linkMap);
-        applyCachedSizes(entries, state.forceRefresh);
+        sizeCache.applyTo(entries, state.forceRefresh);
         state.entries = entries;
         state.disk = disk;
         renderDisk(disk);
@@ -962,7 +826,7 @@
         Neutralino.init();
         bindEvents();
         state.homePath = await getHomePath();
-        await loadSizeCache();
+        await sizeCache.load();
         const savedSort = await readStorage(STORAGE_KEYS.sortMode, 'size');
         state.sortMode = savedSort === 'name' ? 'name' : 'size';
         applySortUi();
