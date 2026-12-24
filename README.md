@@ -1,78 +1,147 @@
 # disk-hog
 
-A Linux disk-usage explorer with safe, Trash-based cleanup, built as a
-[Neutralinojs](https://neutralino.js.org/) desktop app. No dependencies, no network,
-no telemetry, never runs as root, and **nothing is ever deleted permanently** — items
-you clean up move to the freedesktop Trash, where you can restore them any time.
+disk-hog shows what is using space on a Linux disk. You open a folder, see which
+children take the most room, and move the ones you pick to the freedesktop Trash.
+It is a Neutralinojs desktop app written in plain JavaScript and CSS, with no npm
+dependencies and no build step. It makes no network calls and collects no telemetry.
+Cleanup goes through `os.trashItem`, and the code never calls `rm`.
 
 ![disk-hog exploring a home folder](assets/screenshot.png)
 
-## Features
+## Explore
 
-- **Instant listing, progressive sizes.** Children of a folder appear immediately;
-  sizes fill in as they are measured (3 at a time, with a Cancel button).
-- **Fast repeat visits.** Measured sizes are cached on disk and warmed ahead of time
-  for common targets (`.cache`, `Downloads`, `.npm`, …), so drilling back into a
-  folder is usually instant. Stale entries show their last size while refreshing.
-- **Map or List.** The Map view is a purple treemap where tile area is size (the
-  top items plus one "N smaller" tile); List is a table with share bars. Sort by
-  size or name. Double-click a folder in either view to open it.
-- **Pick many at once.** Tick checkboxes on rows or map tiles to add several
-  folders to the basket, or click one to use the selection bar. Folders ask twice
-  (native dialog with item count + size, then type-the-name), system paths are
-  protected, and every move is recorded in Trash history. Nothing is ever deleted
-  forever.
-- **Progress while measuring.** A thin progress bar shows how much of the current
-  folder has been measured, including on Rescan.
-- **Jump chips** to `.cache`, Trash, `Downloads`, `.npm`, `.gradle`, `.bun`, `.hermes`.
-- Disk total/used/free header, dark theme with light-mode support.
+Explore opens on your home folder. The header has back and up buttons, clickable
+breadcrumbs, and a disk meter showing total, used, and free space. "Change folder…"
+picks another root, and navigation stays inside that root. Rescan ignores cached
+sizes for the current folder and measures it again. Cancel stops a scan that is
+running.
 
-## How sizes are measured
+The folder's children appear right away while sizes fill in, three at a time. A
+thin progress bar across the toolbar shows how much of the folder has been measured,
+including during Rescan. Entries sort by size or by name, with directories first,
+then files, symlinks, and other entries.
 
-- Folders: `du -0 -x -B1 --max-depth=1` (bytes, one filesystem, NUL-safe parsing,
-  `timeout`-bounded). Measuring a folder also caches its immediate children, which
-  is what makes drilling in fast.
-- Files: native `getStats`. Symlinks: detected with `find -type l`, shown by link
-  length, never followed. Disk header: `df`.
-- All shell calls quote paths safely (`--` + single-quote escaping), so names with
-  spaces or shell characters are handled.
+The jump bar at the bottom links to common space users under the current root:
+`.cache`, `.local/share/Trash`, `Downloads`, `.npm`, `.gradle`, `.bun`, and `.hermes`.
+A target only appears if that folder exists, and its chip shows the cached size when
+there is one.
 
-## Run it
+## Map and List views
 
-Requires the [Neutralinojs CLI](https://neutralino.js.org/docs/) (`neu`) and a Linux
-desktop with GNU coreutils (`du`, `df`, `find`, `timeout`), `gio` Trash support
-(via Neutralino), and `xdg-open`.
+Map is the default view. Tile area follows byte size. The ten largest entries are
+drawn as tiles and everything else goes into one "N smaller" tile; double-clicking
+that tile, or pressing Enter on it, switches to List view where every entry is
+visible. Double-clicking a folder tile opens it. Tiles get a checkbox once they are
+large enough to hold one, and hovering a tile shows its full path. The map redraws
+when the window or panel changes size.
+
+List view is a table with name, size, and a bar showing the entry's share of the
+folder total. Every row has a checkbox.
+
+Clicking an entry selects it. A bar in the top bar shows the selected name and size,
+with buttons to add or remove it from the basket, move it to the Trash, or clear the
+selection. Keyboard focus does the same: Enter selects, and a second Enter on a
+directory opens it.
+
+## Basket and Trash
+
+The basket (Clean up in the sidebar) holds items picked from Explore across any
+number of folders. Items can be removed before anything moves. Its receipt shows the
+item count and combined size, and notes where the items go. Moving the basket asks
+for confirmation for each item the same way a single move does.
+
+Files confirm once in a native dialog that shows the name and size. Folders confirm
+with an item count and size, then ask you to type the folder name exactly as shown.
+After a move, the item disappears from the listing, its cached sizes are dropped,
+and the disk meter refreshes.
+
+Trash history lists the last 50 items moved by disk-hog with their size and time. It
+has buttons to open the Trash folder in your file manager and to clear the history.
+Restoring an item happens in your file manager's Trash; disk-hog does not restore
+items itself.
+
+## Sizes and caching
+
+- Folder sizes come from `timeout 60s du -0 -x -B1 --max-depth=1 -- '<path>'`.
+  Output is NUL-separated so spaces and newlines in names are safe. The `-x` flag
+  keeps the measurement on one filesystem. If `du` cannot read something, the folder
+  keeps the size it did measure and the row shows a warning with `du`'s message.
+- Files use native `getStats` sizes. Symlinks are found with `find -type l`, sized by
+  link length, and never followed. Disk totals come from `df -B1 --output=size,avail,used`.
+- Paths are passed after `--` with single-quote escaping. Every `du` call has a
+  timeout: 60 seconds during a scan, 30 seconds for background warming.
+- Measured sizes are stored in Neutralino's persistent storage for 7 days, capped at
+  4000 entries. Sizes younger than 10 minutes are used as-is. Older ones show their
+  last size while refreshing. Measuring a folder also caches the immediate children
+  it reported, which is what makes drilling in fast.
+- After a folder loads, common targets under the root are measured in the background
+  so the jump bar and later visits are quick. The cache is written back when it
+  changes and pruned on load.
+
+## Safety
+
+- The only removal operation is `Neutralino.os.trashItem`. Nothing in the app deletes
+  files permanently, and the native allowlist exposes no delete API.
+- These paths cannot be trashed, nor anything under them: `/bin`, `/boot`, `/dev`,
+  `/etc`, `/lib`, `/lib32`, `/lib64`, `/libx32`, `/proc`, `/root`, `/run`, `/sbin`,
+  `/sys`, `/usr`, `/var`. The exact paths `/`, `/home`, `/lost+found`, `/media`,
+  `/mnt`, `/opt`, `/srv`, and `/tmp` are also blocked, as is any path containing
+  `..`. A blocked attempt shows a toast and changes nothing.
+- If the Trash move fails, the item stays in place, stays in the listing, and the
+  error from the operating system is shown in a toast.
+- The window has a 760×520 minimum size, and the disk-hog theme follows the system
+  light or dark preference.
+
+## Requirements
+
+A Linux desktop with:
+
+- The [Neutralinojs CLI](https://neutralino.js.org/docs/) (`neu`), version 6.11
+  binaries as pinned in `neutralino.config.json`
+- GNU coreutils: `du`, `df`, `find`, and `timeout`
+- `gio` Trash support (used by Neutralino's trash API)
+- `xdg-open` for opening the Trash folder
+
+## Run and build
 
 ```sh
-neu update   # fetch framework binaries + client library (git-ignored)
+neu update   # fetch framework binaries and the client library (git-ignored)
 neu run      # launch in a window
 neu build    # produce a runnable build in dist/
 ```
 
 ## Tests
 
-Plain Node, no test framework:
+The tests are plain Node scripts with small assert-based checks, no framework:
 
 ```sh
-node tests/helpers.test.js
-node tests/scanner.test.js
-node tests/cache.test.js
-node tests/render.test.js
-node tests/treemap.test.js
+node tests/helpers.test.js    # formatting, parsing, sorting, protection, commands (72)
+node tests/scanner.test.js    # command construction, quoting, timeouts, errors (24)
+node tests/cache.test.js      # fresh/stale policy, pruning, persistence (19)
+node tests/render.test.js     # row models and icons (16)
+node tests/treemap.test.js    # slice-and-dice layout, clamping, grouping (11)
 ```
+
+That is 142 assertions. The scanner tests stub Neutralino and child processes so
+they run without a desktop.
 
 ## Project layout
 
-- `resources/js/helpers.js` — pure functions: formatting, parsing, sorting, paths.
-- `resources/js/scanner.js` — Neutralino/native operations (`du`, `df`, `find`, trash).
-- `resources/js/cache.js` — persistent size cache with fresh/stale policy.
-- `resources/js/render.js`, `resources/js/treemap.js` — row models and map layout.
-- `resources/js/ui.js` — icons, toasts, modals. `resources/js/main.js` — controller.
-- `resources/css/` — base, layout, list, states, map/basket stylesheets.
-
-## Safety model
-
-- Cleanup uses the Trash only (`os.trashItem`). There is no `rm` anywhere.
-- System paths (`/usr`, `/etc`, `/boot`, `/proc`, …) cannot be trashed.
-- Files confirm once, folders confirm twice (typed name). Failures surface the real
-  error; partially readable folders keep their measured size with a warning.
+- `resources/index.html` and `resources/css/` contain the shell and the five
+  stylesheets: base, layout, list, states, and map/basket.
+- `resources/js/helpers.js` has pure functions for formatting, parsing `du`, `df`,
+  and `find` output, sorting, path math, protection checks, cache pruning, and shell
+  command construction.
+- `resources/js/scanner.js` wraps Neutralino and native operations: directory
+  listing, `du` measurement with timeout and cancellation, disk space, folder
+  opening, folder picking, and Trash moves.
+- `resources/js/cache.js` is the persistent size cache with its fresh, stale, and
+  pruning rules.
+- `resources/js/render.js` and `resources/js/treemap.js` build row models and lay
+  out the map.
+- `resources/js/ui.js` holds icons, toasts, and modal helpers. `resources/js/main.js`
+  is the controller for views, scanning, selection, the basket, Trash history, and
+  map resizing.
+- `tests/` has the five Node test scripts. `assets/` has the README screenshot.
+- `neutralino.config.json` pins the app id, window defaults, native allowlist, and
+  Neutralino binaries.
