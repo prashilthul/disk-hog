@@ -14,13 +14,16 @@ you clean up move to the freedesktop Trash, where you can restore them any time.
 - **Fast repeat visits.** Measured sizes are cached on disk and warmed ahead of time
   for common targets (`.cache`, `Downloads`, `.npm`, …), so drilling back into a
   folder is usually instant. Stale entries show their last size while refreshing.
-- **Map or List.** The Map view is a purple treemap where tile area is size;
-  List is a table with share bars. Sort by size or name. Double-click a folder in
-  either view to open it.
-- **Simple cleanup.** Click an item once to select it, then use the selection bar
-  to add it to the basket or move it to the Trash. Folders ask twice (native
-  dialog with item count + size, then type-the-name), system paths are protected,
-  and every move is recorded in Trash history. Nothing is ever deleted forever.
+- **Map or List.** The Map view is a purple treemap where tile area is size (the
+  top items plus one "N smaller" tile); List is a table with share bars. Sort by
+  size or name. Double-click a folder in either view to open it.
+- **Pick many at once.** Tick checkboxes on rows or map tiles to add several
+  folders to the basket, or click one to use the selection bar. Folders ask twice
+  (native dialog with item count + size, then type-the-name), system paths are
+  protected, and every move is recorded in Trash history. Nothing is ever deleted
+  forever.
+- **Progress while measuring.** A thin progress bar shows how much of the current
+  folder has been measured, including on Rescan.
 - **Jump chips** to `.cache`, Trash, `Downloads`, `.npm`, `.gradle`, `.bun`, `.hermes`.
 - Disk total/used/free header, dark theme with light-mode support.
 

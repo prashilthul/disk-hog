@@ -30,6 +30,7 @@
         </aside>
         <div class="main-col">
             <header class="topbar">
+                <div id="selection-bar" class="selection-bar" hidden></div>
                 <div class="topbar-actions">
                     <button id="change-root" class="btn">Change folder…</button>
                     <button id="rescan" class="btn btn-quiet">Rescan</button>
@@ -66,7 +67,9 @@
                                     </div>
                                 </div>
                             </div>
-                            <div id="selection-bar" class="selection-bar" hidden></div>
+                            <div id="scan-progress" class="scan-progress" hidden aria-hidden="true">
+                                <div id="scan-progress-fill" class="scan-progress-fill"></div>
+                            </div>
                             <div class="table-wrap" id="table-wrap">
                                 <table class="entries-table" aria-label="Directory entries">
                                     <thead>

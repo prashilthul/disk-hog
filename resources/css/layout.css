@@ -288,14 +288,31 @@
     letter-spacing: -0.02em;
 }
 
+@media (max-width: 1050px) {
+    .sidebar {
+        width: 164px;
+    }
+}
+
 @media (max-width: 900px) {
     .sidebar {
         width: 64px;
-        padding: 12px 8px;
+        padding: 12px 6px;
+    }
+
+    .sidebar .brand {
+        justify-content: center;
     }
 
     .sidebar .brand-name,
     .sidebar-foot {
         display: none;
+    }
+
+    .nav-btn {
+        justify-content: center;
+        padding: 8px 4px;
+        font-size: 11px;
+        text-align: center;
     }
 }

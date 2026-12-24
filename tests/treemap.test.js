@@ -26,6 +26,12 @@ check(Math.round(bigArea / smallArea), 3, 'area proportional to size');
 check(two[0].x + two[0].w <= 400 && two[1].x + two[1].w <= 400, true, 'inside width');
 check(two[0].y + two[0].h <= 200 && two[1].y + two[1].h <= 200, true, 'inside height');
 
+const group = treemap.layout([
+    {path: '/a', size: 100},
+    {path: '', size: 50}
+], 300, 100);
+check(group.map(function (t) { return t.path; }), ['/a', ''], 'group tile with empty path kept');
+
 const zero = treemap.layout([
     {path: '/zero', size: 0},
     {path: '/real', size: 50}

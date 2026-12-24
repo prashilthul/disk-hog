@@ -44,7 +44,7 @@
 
     function layout(items, width, height) {
         const sized = (items || []).filter(function (item) {
-            return Number.isFinite(item.size) && item.size > 0 && item.path;
+            return Number.isFinite(item.size) && item.size > 0 && typeof item.path === 'string';
         }).slice().sort(function (a, b) {
             return b.size - a.size;
         });
