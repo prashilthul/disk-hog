@@ -383,6 +383,7 @@
         for (let i = 0; i < tiles.length; i += 1) {
             const tile = tiles[i];
             const item = byPath.get(tile.path);
+            const isGroup = Boolean(item && !item.path);
             const interactive = Boolean(item && item.path);
             const w = Math.max(0, Math.min(tile.w - 2, width - tile.x));
             const h = Math.max(0, Math.min(tile.h - 2, height - tile.y));
@@ -392,13 +393,19 @@
             const element = document.createElement('div');
             element.className = 'map-tile type-' + (item ? item.type : 'other') +
                 (interactive && item.path === state.selectedPath ? ' is-selected' : '') +
-                (interactive ? '' : ' is-group') +
+                (isGroup ? ' is-group' : '') +
                 (w < 28 || h < 24 ? ' is-compact' : '');
             if (interactive) {
                 element.tabIndex = 0;
                 element.setAttribute('role', 'button');
                 element.setAttribute('aria-label', item.name + ', ' + H.formatBytes(item.size));
                 element.title = item.path;
+            }
+            else if (isGroup) {
+                element.tabIndex = 0;
+                element.setAttribute('role', 'button');
+                element.setAttribute('aria-label', item.name + ' items, show in list view');
+                element.title = 'Double-click to show these entries in List view';
             }
             element.style.left = tile.x + 'px';
             element.style.top = tile.y + 'px';
@@ -409,6 +416,12 @@
                 element.innerHTML = '<span class="map-tile-name"></span><span class="map-tile-size"></span>';
                 element.querySelector('.map-tile-name').textContent = item.name;
                 element.querySelector('.map-tile-size').textContent = H.formatBytes(item.size);
+                if (isGroup && tile.w > 100 && tile.h > 58) {
+                    const hint = document.createElement('span');
+                    hint.className = 'map-tile-hint';
+                    hint.textContent = 'Double-click for list';
+                    element.appendChild(hint);
+                }
             }
             if (interactive && tile.w > 84 && tile.h > 42) {
                 const check = document.createElement('input');
@@ -1305,14 +1318,26 @@
             return;
         }
         const target = event.target.closest(selector);
-        if (!target || !target.dataset.path) {
+        if (!target) {
+            return;
+        }
+        const now = Date.now();
+        if (target.classList.contains('is-group')) {
+            const isDouble = state.lastClickPath === '#group' && now - state.lastClickAt < 500;
+            state.lastClickPath = isDouble ? '' : '#group';
+            state.lastClickAt = now;
+            if (isDouble) {
+                setViewMode('list');
+            }
+            return;
+        }
+        if (!target.dataset.path) {
             return;
         }
         const entry = entryByPath(target.dataset.path);
         if (!entry) {
             return;
         }
-        const now = Date.now();
         const isDouble = state.lastClickPath === entry.path && now - state.lastClickAt < 500;
         state.lastClickPath = isDouble ? '' : entry.path;
         state.lastClickAt = now;
@@ -1413,10 +1438,17 @@
                 return;
             }
             const tile = event.target.closest('.map-tile');
-            if (!tile || !tile.dataset.path) {
+            if (!tile) {
                 return;
             }
             event.preventDefault();
+            if (tile.classList.contains('is-group')) {
+                setViewMode('list');
+                return;
+            }
+            if (!tile.dataset.path) {
+                return;
+            }
             const entry = entryByPath(tile.dataset.path);
             if (!entry) {
                 return;
