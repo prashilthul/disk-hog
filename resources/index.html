@@ -58,8 +58,8 @@
                                 </div>
                                 <div class="toolbar-right">
                                     <div class="sort-control" role="group" aria-label="View mode">
-                                        <button id="view-list" class="sort-btn is-active" data-view="list">List</button>
-                                        <button id="view-map" class="sort-btn" data-view="map">Map</button>
+                                        <button id="view-list" class="sort-btn" data-view="list">List</button>
+                                        <button id="view-map" class="sort-btn is-active" data-view="map">Map</button>
                                     </div>
                                     <div class="sort-control" role="group" aria-label="Sort entries">
                                         <button id="sort-size" class="sort-btn is-active" data-sort="size">Size</button>
@@ -71,7 +71,7 @@
                                 <div id="scan-progress-fill" class="scan-progress-fill"></div>
                             </div>
                             <div class="table-wrap" id="table-wrap">
-                                <table class="entries-table" aria-label="Directory entries">
+                                <table class="entries-table" aria-label="Directory entries" hidden>
                                     <thead>
                                         <tr>
                                             <th scope="col" class="col-name">Name</th>
@@ -81,7 +81,7 @@
                                     </thead>
                                     <tbody id="entries-body"></tbody>
                                 </table>
-                                <div id="entries-map" class="entries-map" hidden></div>
+                                <div id="entries-map" class="entries-map"></div>
                                 <div id="state-panel" class="state-panel" hidden></div>
                             </div>
                     </section>

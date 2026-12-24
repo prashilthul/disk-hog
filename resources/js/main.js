@@ -50,6 +50,7 @@
         scanProgress: document.getElementById('scan-progress'),
         scanProgressFill: document.getElementById('scan-progress-fill'),
         table: document.querySelector('.entries-table'),
+        tableWrap: document.getElementById('table-wrap'),
         entriesBody: document.getElementById('entries-body'),
         entriesMap: document.getElementById('entries-map'),
         statePanel: document.getElementById('state-panel'),
@@ -75,7 +76,12 @@
         viewMode: 'map',
         basket: new Map(),
         recentTrash: [],
-        appView: 'explore'
+        appView: 'explore',
+        lastClickPath: '',
+        lastClickAt: 0,
+        jumpToken: 0,
+        mapWidth: 0,
+        mapHeight: 0
     };
 
     function basename(path) {
@@ -205,6 +211,7 @@
             dom.diskCopy.textContent = 'Disk space unavailable';
             dom.diskBarFill.style.width = '0%';
             dom.diskBarFill.classList.remove('is-high');
+            dom.diskBarFill.parentElement.title = '';
             return;
         }
         const usedPercent = Math.min(100, Math.max(0, (disk.used / disk.total) * 100));
@@ -345,25 +352,29 @@
     }
 
     function renderMap() {
+        const width = dom.entriesMap.clientWidth;
+        const height = dom.entriesMap.clientHeight;
+        state.mapWidth = width;
+        state.mapHeight = height;
+        if (state.appView !== 'explore' || dom.entriesMap.hidden || !(width > 0) || !(height > 0)) {
+            dom.entriesMap.innerHTML = '';
+            return;
+        }
         const measured = state.entries.filter(function (entry) {
             return Number.isFinite(entry.size) && entry.size > 0;
         }).sort(function (a, b) {
             return b.size - a.size;
         });
         let items = measured;
-        let group = null;
         if (measured.length > MAP_MAX_TILES) {
             const rest = measured.slice(MAP_MAX_TILES - 1);
-            group = {
+            items = measured.slice(0, MAP_MAX_TILES - 1).concat([{
                 path: '',
                 name: rest.length + ' smaller',
                 type: 'other',
                 size: rest.reduce(function (sum, entry) { return sum + entry.size; }, 0)
-            };
-            items = measured.slice(0, MAP_MAX_TILES - 1).concat([group]);
+            }]);
         }
-        const width = dom.entriesMap.clientWidth || 800;
-        const height = dom.entriesMap.clientHeight || 480;
         const tiles = Treemap.layout(items, width, height);
         const byPath = new Map(items.map(function (item) {
             return [item.path, item];
@@ -372,24 +383,34 @@
         for (let i = 0; i < tiles.length; i += 1) {
             const tile = tiles[i];
             const item = byPath.get(tile.path);
+            const interactive = Boolean(item && item.path);
+            const w = Math.max(0, Math.min(tile.w - 2, width - tile.x));
+            const h = Math.max(0, Math.min(tile.h - 2, height - tile.y));
+            if (w < 1 || h < 1) {
+                continue;
+            }
             const element = document.createElement('div');
-            element.tabIndex = 0;
-            element.setAttribute('role', 'button');
             element.className = 'map-tile type-' + (item ? item.type : 'other') +
-                (item && item.path === state.selectedPath ? ' is-selected' : '') +
-                (!item || !item.path ? ' is-group' : '');
+                (interactive && item.path === state.selectedPath ? ' is-selected' : '') +
+                (interactive ? '' : ' is-group') +
+                (w < 28 || h < 24 ? ' is-compact' : '');
+            if (interactive) {
+                element.tabIndex = 0;
+                element.setAttribute('role', 'button');
+                element.setAttribute('aria-label', item.name + ', ' + H.formatBytes(item.size));
+                element.title = item.path;
+            }
             element.style.left = tile.x + 'px';
             element.style.top = tile.y + 'px';
-            element.style.width = Math.max(0, tile.w - 2) + 'px';
-            element.style.height = Math.max(0, tile.h - 2) + 'px';
+            element.style.width = w + 'px';
+            element.style.height = h + 'px';
             element.dataset.path = tile.path;
-            element.title = item && item.path ? item.path : '';
             if (tile.w > 56 && tile.h > 30 && item) {
                 element.innerHTML = '<span class="map-tile-name"></span><span class="map-tile-size"></span>';
                 element.querySelector('.map-tile-name').textContent = item.name;
                 element.querySelector('.map-tile-size').textContent = H.formatBytes(item.size);
             }
-            if (item && item.path && tile.w > 84 && tile.h > 42) {
+            if (interactive && tile.w > 84 && tile.h > 42) {
                 const check = document.createElement('input');
                 check.type = 'checkbox';
                 check.className = 'basket-check tile-check';
@@ -404,6 +425,17 @@
         }
     }
 
+    function syncMapToLayout() {
+        if (state.viewMode !== 'map' || state.appView !== 'explore' || dom.entriesMap.hidden) {
+            return;
+        }
+        const width = dom.entriesMap.clientWidth;
+        const height = dom.entriesMap.clientHeight;
+        if (width > 0 && height > 0 && (width !== state.mapWidth || height !== state.mapHeight)) {
+            renderMap();
+        }
+    }
+
     function setViewMode(mode) {
         if (mode !== 'list' && mode !== 'map') {
             return;
@@ -414,16 +446,19 @@
         dom.viewMap.classList.toggle('is-active', isMap);
         dom.viewList.setAttribute('aria-pressed', String(!isMap));
         dom.viewMap.setAttribute('aria-pressed', String(isMap));
-        dom.entriesMap.hidden = !isMap;
-        dom.table.hidden = isMap;
+        const panelHidden = dom.statePanel.hidden;
+        dom.entriesMap.hidden = !isMap || !panelHidden;
+        dom.table.hidden = isMap || !panelHidden;
+        dom.tableWrap.scrollTop = 0;
+        dom.tableWrap.scrollLeft = 0;
         if (isMap) {
             renderMap();
         }
     }
 
     function renderAll() {
-        renderEntries();
         renderSummary();
+        renderEntries();
     }
 
     function renderEntries() {
@@ -432,6 +467,7 @@
         const maxSize = stats.max;
         const totalSize = stats.total;
         const activePaths = new Set();
+        let ref = dom.entriesBody.firstChild;
         for (let i = 0; i < sorted.length; i += 1) {
             const entry = sorted[i];
             activePaths.add(entry.path);
@@ -441,7 +477,12 @@
                 state.rowElements.set(entry.path, row);
             }
             updateRow(row, entry, {maxSize: maxSize, totalSize: totalSize});
-            dom.entriesBody.appendChild(row);
+            if (ref !== row) {
+                dom.entriesBody.insertBefore(row, ref);
+            }
+            else {
+                ref = ref.nextSibling;
+            }
         }
         const stalePaths = [];
         state.rowElements.forEach(function (row, path) {
@@ -611,11 +652,16 @@
                 return;
             }
             let settled = false;
+            let onKey = null;
             function settle(value) {
                 if (settled) {
                     return;
                 }
                 settled = true;
+                if (onKey) {
+                    document.removeEventListener('keydown', onKey);
+                    onKey = null;
+                }
                 UI.closeModal();
                 resolve(value);
             }
@@ -649,12 +695,12 @@
                     settle(false);
                 }
             });
-            document.addEventListener('keydown', function onKey(event) {
+            onKey = function (event) {
                 if (event.key === 'Escape') {
-                    document.removeEventListener('keydown', onKey);
                     settle(false);
                 }
-            });
+            };
+            document.addEventListener('keydown', onKey);
             input.focus();
         });
     }
@@ -751,6 +797,11 @@
         return true;
     }
 
+    function basketItemSize(item) {
+        const live = entryByPath(item.path);
+        return live && Number.isFinite(live.size) ? live.size : item.size;
+    }
+
     function renderBasket() {
         const list = dom.basketList;
         const receipt = dom.basketReceipt;
@@ -766,11 +817,15 @@
             row.innerHTML = '<span class="type-icon"></span><div class="trash-item-main">' +
                 '<span class="trash-item-name"></span><span class="trash-item-path"></span></div>' +
                 '<span class="trash-item-meta"></span>';
-            row.querySelector('.type-icon').innerHTML = UI.icon(Render.iconNameFor(item));
+            const icon = row.querySelector('.type-icon');
+            const kind = Render.iconNameFor(item);
+            icon.dataset.kind = kind;
+            icon.innerHTML = UI.icon(kind);
             row.querySelector('.trash-item-name').textContent = item.name;
             row.querySelector('.trash-item-path').textContent = item.path;
+            const size = basketItemSize(item);
             row.querySelector('.trash-item-meta').textContent =
-                Number.isFinite(item.size) ? H.formatBytes(item.size) : '—';
+                Number.isFinite(size) ? H.formatBytes(size) : '—';
             const removeButton = UI.createElement('button', 'btn btn-small btn-quiet', 'Remove');
             removeButton.type = 'button';
             removeButton.addEventListener('click', function () {
@@ -786,7 +841,7 @@
             list.appendChild(row);
         }
         const total = items.reduce(function (sum, item) {
-            return sum + (Number.isFinite(item.size) ? item.size : 0);
+            return sum + (Number.isFinite(basketItemSize(item)) ? basketItemSize(item) : 0);
         }, 0);
         receipt.innerHTML = '<div class="receipt-title">You get back</div>' +
             '<div class="receipt-row"><span>Items</span><span></span></div>' +
@@ -831,7 +886,10 @@
             row.innerHTML = '<span class="type-icon"></span><div class="trash-item-main">' +
                 '<span class="trash-item-name"></span><span class="trash-item-path"></span>' +
                 '<span class="trash-item-meta"></span></div>';
-            row.querySelector('.type-icon').innerHTML = UI.icon(Render.iconNameFor(item));
+            const icon = row.querySelector('.type-icon');
+            const kind = Render.iconNameFor(item);
+            icon.dataset.kind = kind;
+            icon.innerHTML = UI.icon(kind);
             row.querySelector('.trash-item-name').textContent = item.name;
             row.querySelector('.trash-item-path').textContent = item.path;
             const when = item.at ? new Date(item.at).toLocaleString() : '';
@@ -850,6 +908,18 @@
             const button = dom.navButtons[i];
             button.classList.toggle('is-active', button.dataset.view === name);
         }
+        if (name === 'explore') {
+            renderSelection();
+            if (state.viewMode === 'map') {
+                const schedule = window.requestAnimationFrame || function (callback) {
+                    return setTimeout(callback, 16);
+                };
+                schedule(syncMapToLayout);
+            }
+        }
+        else {
+            dom.selectionBar.hidden = true;
+        }
         if (name === 'cleanup') {
             renderBasket();
         }
@@ -859,16 +929,21 @@
     }
 
     async function renderJumpChips() {
+        state.jumpToken += 1;
+        const token = state.jumpToken;
         const rootAtStart = state.root;
-        dom.jumpChips.innerHTML = '';
+        const fragment = document.createDocumentFragment();
         let found = 0;
         for (let i = 0; i < PREWARM_TARGETS.length; i += 1) {
-            if (state.root !== rootAtStart) {
+            if (state.jumpToken !== token || state.root !== rootAtStart) {
                 return;
             }
             const path = H.joinPath(rootAtStart, PREWARM_TARGETS[i]);
             if (!(await Scanner.pathIsDirectory(path))) {
                 continue;
+            }
+            if (state.jumpToken !== token) {
+                return;
             }
             const chip = UI.createElement('button', 'chip', '');
             chip.type = 'button';
@@ -882,13 +957,16 @@
             chip.addEventListener('click', function () {
                 navigateTo(path);
             });
-            dom.jumpChips.appendChild(chip);
+            fragment.appendChild(chip);
             found += 1;
         }
-        dom.jumpBar.hidden = found === 0;
-        if (state.viewMode === 'map' && !dom.entriesMap.hidden) {
-            renderMap();
+        if (state.jumpToken !== token) {
+            return;
         }
+        dom.jumpChips.innerHTML = '';
+        dom.jumpChips.appendChild(fragment);
+        dom.jumpBar.hidden = found === 0;
+        syncMapToLayout();
     }
 
     function applySelection() {
@@ -1057,9 +1135,12 @@
         state.scanning = false;
         state.currentPath = normalizedPath;
         state.selectedPath = '';
+        state.lastClickPath = '';
         state.entries = [];
         state.rowElements.clear();
         dom.entriesBody.innerHTML = '';
+        dom.tableWrap.scrollTop = 0;
+        dom.tableWrap.scrollLeft = 0;
         renderSelection();
         renderBreadcrumbs();
         updateNavButtons();
@@ -1219,32 +1300,29 @@
         }
     }
 
-    function handleEntryClick(event) {
+    function handleEntryActivate(event, selector) {
         if (event.target.closest('.basket-check')) {
             return;
         }
-        const row = event.target.closest('tr[data-path]');
-        if (!row) {
+        const target = event.target.closest(selector);
+        if (!target || !target.dataset.path) {
             return;
         }
-        const entry = entryByPath(row.dataset.path);
-        if (entry) {
-            selectEntry(entry);
-        }
-    }
-
-    function handleEntryDoubleClick(event) {
-        if (event.target.closest('.basket-check')) {
+        const entry = entryByPath(target.dataset.path);
+        if (!entry) {
             return;
         }
-        const row = event.target.closest('tr[data-path]');
-        if (!row) {
-            return;
-        }
-        const entry = entryByPath(row.dataset.path);
-        if (entry && entry.type === 'directory') {
+        const now = Date.now();
+        const isDouble = state.lastClickPath === entry.path && now - state.lastClickAt < 500;
+        state.lastClickPath = isDouble ? '' : entry.path;
+        state.lastClickAt = now;
+        // Deferred open instead of relying on native dblclick: tiles/rows may be
+        // rebuilt between clicks (scan progress, resize, jump chips).
+        if (isDouble && entry.type === 'directory') {
             navigateTo(entry.path);
+            return;
         }
+        selectEntry(entry);
     }
 
     function bindEvents() {
@@ -1263,24 +1341,43 @@
         dom.sortName.addEventListener('click', function () {
             setSortMode('name');
         });
-        dom.entriesBody.addEventListener('click', handleEntryClick);
-        dom.entriesBody.addEventListener('dblclick', handleEntryDoubleClick);
+        dom.entriesBody.addEventListener('click', function (event) {
+            handleEntryActivate(event, 'tr[data-path]');
+        });
         dom.entriesBody.addEventListener('change', handleBasketCheckChange);
+        dom.entriesBody.addEventListener('keydown', function (event) {
+            if (event.key !== 'Enter') {
+                return;
+            }
+            const row = event.target.closest('tr[data-path]');
+            if (!row) {
+                return;
+            }
+            const entry = entryByPath(row.dataset.path);
+            if (entry && entry.type === 'directory') {
+                event.preventDefault();
+                navigateTo(entry.path);
+            }
+        });
         dom.entriesMap.addEventListener('change', handleBasketCheckChange);
-        if (typeof ResizeObserver === 'function') {
-            new ResizeObserver(function () {
-                if (state.viewMode === 'map' && !dom.entriesMap.hidden) {
-                    renderMap();
-                }
-            }).observe(dom.entriesMap);
-        }
-        else {
-            window.addEventListener('resize', function () {
-                if (state.viewMode === 'map' && !dom.entriesMap.hidden) {
-                    renderMap();
-                }
+        let mapResizeQueued = false;
+        function queueMapLayout() {
+            if (mapResizeQueued) {
+                return;
+            }
+            mapResizeQueued = true;
+            const schedule = window.requestAnimationFrame || function (callback) {
+                return setTimeout(callback, 16);
+            };
+            schedule(function () {
+                mapResizeQueued = false;
+                syncMapToLayout();
             });
         }
+        if (typeof ResizeObserver === 'function') {
+            new ResizeObserver(queueMapLayout).observe(dom.entriesMap);
+        }
+        window.addEventListener('resize', queueMapLayout);
         for (let i = 0; i < dom.navButtons.length; i += 1) {
             const navButton = dom.navButtons[i];
             navButton.addEventListener('click', function () {
@@ -1306,30 +1403,7 @@
             setViewMode('map');
         });
         dom.entriesMap.addEventListener('click', function (event) {
-            if (event.target.closest('.basket-check')) {
-                return;
-            }
-            const tile = event.target.closest('.map-tile');
-            if (!tile || !tile.dataset.path) {
-                return;
-            }
-            const entry = entryByPath(tile.dataset.path);
-            if (entry) {
-                selectEntry(entry);
-            }
-        });
-        dom.entriesMap.addEventListener('dblclick', function (event) {
-            if (event.target.closest('.basket-check')) {
-                return;
-            }
-            const tile = event.target.closest('.map-tile');
-            if (!tile || !tile.dataset.path) {
-                return;
-            }
-            const entry = entryByPath(tile.dataset.path);
-            if (entry && entry.type === 'directory') {
-                navigateTo(entry.path);
-            }
+            handleEntryActivate(event, '.map-tile');
         });
         dom.entriesMap.addEventListener('keydown', function (event) {
             if (event.key !== 'Enter' && event.key !== ' ') {
