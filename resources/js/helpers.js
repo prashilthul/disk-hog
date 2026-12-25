@@ -329,7 +329,7 @@
     }
 
     function dfCommand(path) {
-        return 'df -B1 --output=size,used,avail -- ' + quoteArg(path);
+        return 'timeout 10s df -B1 --output=size,used,avail -- ' + quoteArg(path);
     }
 
     function findSymlinksCommand(path) {

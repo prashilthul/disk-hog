@@ -17,7 +17,6 @@
     "writeToLogFile": false
   },
   "nativeAllowList": [
-    "app.exit",
     "window.setTitle",
     "os.execCommand",
     "os.showFolderDialog",
@@ -28,11 +27,8 @@
     "os.getEnv",
     "filesystem.readDirectory",
     "filesystem.getStats",
-    "clipboard.writeText",
     "storage.getData",
-    "storage.setData",
-    "storage.removeData",
-    "debug.log"
+    "storage.setData"
   ],
   "modes": {
     "window": {

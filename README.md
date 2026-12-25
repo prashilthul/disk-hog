@@ -67,9 +67,11 @@ items itself.
   keeps the measurement on one filesystem. If `du` cannot read something, the folder
   keeps the size it did measure and the row shows a warning with `du`'s message.
 - Files use native `getStats` sizes. Symlinks are found with `find -type l`, sized by
-  link length, and never followed. Disk totals come from `df -B1 --output=size,avail,used`.
-- Paths are passed after `--` with single-quote escaping. Every `du` call has a
-  timeout: 60 seconds during a scan, 30 seconds for background warming.
+  link length, and never followed. Disk totals come from
+  `df -B1 --output=size,used,avail`.
+- Paths are passed after `--` with single-quote escaping. Every shell call is
+  wrapped in coreutils `timeout`: 60 seconds for a scan, 30 seconds for background
+  warming, and 10 seconds for `df` and `find`.
 - Measured sizes are stored in Neutralino's persistent storage for 7 days, capped at
   4000 entries. Sizes younger than 10 minutes are used as-is. Older ones show their
   last size while refreshing. Measuring a folder also caches the immediate children

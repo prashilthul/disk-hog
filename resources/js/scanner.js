@@ -10,7 +10,7 @@
 
     const DEFAULT_DU_TIMEOUT = 60;
     const FIND_GUARD_MS = 12000;
-    const DF_GUARD_MS = 10000;
+    const DF_GUARD_MS = 12000;
 
     function errorText(error) {
         if (!error) {

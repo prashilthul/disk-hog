@@ -135,7 +135,7 @@ check(h.duCommand('/home/user/My Folder'),
 check(h.duCommand("/tmp/it's", {timeoutSeconds: 5, maxDepth: 1}),
     "timeout 5s du -0 -x -B1 --max-depth=1 -- '/tmp/it'\\''s'", 'du command custom timeout and depth');
 check(h.dfCommand('/home/user'),
-    "df -B1 --output=size,used,avail -- '/home/user'", 'df command');
+    "timeout 10s df -B1 --output=size,used,avail -- '/home/user'", 'df command');
 check(h.findSymlinksCommand('/home/user'),
     "timeout 10s find -- '/home/user' -mindepth 1 -maxdepth 1 -type l -printf '%s\\0%p\\0'",
     'find symlinks command');
