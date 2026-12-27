@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "applicationName": "disk-hog",
   "description": "Linux disk-usage explorer with safe trash-based cleanup",
-  "author": "disk-hog contributors",
+  "author": "prashilthul",
   "defaultMode": "window",
   "port": 0,
   "documentRoot": "/resources/",

@@ -12,7 +12,7 @@
     const DU_TIMEOUT_SECONDS = 60;
     const PREWARM_TIMEOUT_SECONDS = 30;
     const PREWARM_TARGETS = [
-        '.cache', '.local/share/Trash', 'Downloads', '.npm', '.gradle', '.bun', '.hermes'
+        '.cache', '.local/share/Trash', 'Downloads', '.npm', '.gradle', '.bun'
     ];
     const CACHE_FRESH_MS = 10 * 60 * 1000;
     const CACHE_MAX_ENTRIES = 4000;

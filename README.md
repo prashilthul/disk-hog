@@ -22,26 +22,27 @@ including during Rescan. Entries sort by size or by name, with directories first
 then files, symlinks, and other entries.
 
 The jump bar at the bottom links to common space users under the current root:
-`.cache`, `.local/share/Trash`, `Downloads`, `.npm`, `.gradle`, `.bun`, and `.hermes`.
+`.cache`, `.local/share/Trash`, `Downloads`, `.npm`, `.gradle`, and `.bun`.
 A target only appears if that folder exists, and its chip shows the cached size when
 there is one.
 
 ## Map and List views
 
-Map is the default view. Tile area follows byte size. The ten largest entries are
-drawn as tiles and everything else goes into one "N smaller" tile; double-clicking
-that tile, or pressing Enter on it, switches to List view where every entry is
-visible. Double-clicking a folder tile opens it. Tiles get a checkbox once they are
-large enough to hold one, and hovering a tile shows its full path. The map redraws
-when the window or panel changes size.
+Map is the default view. Tile area follows byte size. Up to ten measured entries
+are drawn as tiles; when there are more than ten, the nine largest get tiles and
+the rest share one "N smaller" tile. Double-clicking that tile, or pressing Enter
+on it, switches to List view where every entry is visible. Double-clicking a
+folder tile opens it. Tiles get a checkbox once they are large enough to hold
+one, and hovering a tile shows its full path. The map redraws when the window or
+panel changes size.
 
 List view is a table with name, size, and a bar showing the entry's share of the
 folder total. Every row has a checkbox.
 
-Clicking an entry selects it. A bar in the top bar shows the selected name and size,
-with buttons to add or remove it from the basket, move it to the Trash, or clear the
-selection. Keyboard focus does the same: Enter selects, and a second Enter on a
-directory opens it.
+Clicking an entry selects it. A bar in the top bar shows the selected name, with
+buttons to add or remove it from the basket, move it to the Trash, or clear the
+selection. Keyboard focus works too: in Map view, Enter selects a tile and a second
+Enter on a directory opens it; in List view, Enter on a directory opens it.
 
 ## Basket and Trash
 
@@ -69,9 +70,9 @@ items itself.
 - Files use native `getStats` sizes. Symlinks are found with `find -type l`, sized by
   link length, and never followed. Disk totals come from
   `df -B1 --output=size,used,avail`.
-- Paths are passed after `--` with single-quote escaping. Every shell call is
-  wrapped in coreutils `timeout`: 60 seconds for a scan, 30 seconds for background
-  warming, and 10 seconds for `df` and `find`.
+- Paths are passed after `--` with single-quote escaping. Every `du`, `df`, and
+  `find` call is wrapped in coreutils `timeout`: 60 seconds for a scan, 30 seconds
+  for background warming, and 10 seconds for `df` and `find`.
 - Measured sizes are stored in Neutralino's persistent storage for 7 days, capped at
   4000 entries. Sizes younger than 10 minutes are used as-is. Older ones show their
   last size while refreshing. Measuring a folder also caches the immediate children
@@ -100,9 +101,11 @@ A Linux desktop with:
 
 - The [Neutralinojs CLI](https://neutralino.js.org/docs/) (`neu`), version 6.11
   binaries as pinned in `neutralino.config.json`
-- GNU coreutils: `du`, `df`, `find`, and `timeout`
+- GNU coreutils: `du`, `df`, and `timeout`
+- GNU findutils: `find`
 - `gio` Trash support (used by Neutralino's trash API)
 - `xdg-open` for opening the Trash folder
+- Node.js to run the test scripts
 
 ## Run and build
 
